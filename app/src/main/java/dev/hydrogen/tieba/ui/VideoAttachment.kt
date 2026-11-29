@@ -1,7 +1,7 @@
 package dev.hydrogen.tieba.ui
 
-import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.LayoutInflater
@@ -9,32 +9,24 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -51,12 +43,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -68,34 +56,38 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImage
 import dev.hydrogen.tieba.R
+import dev.hydrogen.tieba.data.IdentityParser
 import dev.hydrogen.tieba.data.VideoSource
+import dev.hydrogen.tieba.data.MediaParser
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun VideoAttachment(url: String, cover: String = "", title: String = "贴吧视频", threadId: String = "",
     modifier: Modifier = Modifier.fillMaxWidth(), iconOnly: Boolean = false) {
     val open=LocalOpenVideo.current
-    Surface(onClick={ open(VideoSource(url,cover,title,threadId)) },shape=RoundedCornerShape(12.dp),
-        color=Color(0xFF101216),modifier=modifier.aspectRatio(16f/9f).clip(RoundedCornerShape(12.dp))) {
-        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-            if(cover.isNotBlank()) PostImage(cover,Modifier.fillMaxSize())
-            // Do not sample the unrelated root page behind a thumbnail.
-            CompositionLocalProvider(LocalGlassScene provides null) {
-                MaterialTheme(colorScheme=videoColors()) {
-                    GlassPanel(liquid=true) {
-                        Row(Modifier.padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            ThemeIcon(Icons.Outlined.PlayArrow, if (iconOnly) "播放视频" else null, Modifier.size(26.dp), tint=Color.White)
-                            if (!iconOnly) Text("播放视频",style=MaterialTheme.typography.labelLarge,color=Color.White)
-                        }
-                    }
-                }
+    Surface(
+        onClick = { open(VideoSource(url, cover, title, threadId)) },
+        shape = RoundedCornerShape(12.dp), color = Color(0xFF101216),
+        modifier = modifier.aspectRatio(16f / 9f).semantics { role = Role.Button },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (cover.isNotBlank()) PostImage(cover, Modifier.fillMaxSize())
+            Box(Modifier.size(if (iconOnly) 42.dp else 54.dp)
+                .background(Color.Black.copy(alpha = .64f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(VideoPlayIcon, "播放视频", Modifier.size(27.dp), tint = Color.White)
             }
         }
     }
@@ -104,30 +96,128 @@ fun VideoAttachment(url: String, cover: String = "", title: String = "贴吧视�
 private fun videoColors() = darkColorScheme(primary=Color.White,onPrimary=Color.Black,
     surface=Color(0xFF181C23),onSurface=Color.White,background=Color.Black,onBackground=Color.White,outline=Color(0xFFADB6C2))
 
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VideoPreview(model: TiebaViewModel) {
-    val source=model.video ?: return
-    val context=LocalContext.current
-    // A Dialog installs its own density. Re-provide the app's interface/font scale inside it.
-    val interfaceDensity=LocalDensity.current
-    val lifecycle=LocalLifecycleOwner.current
-    val player=remember(source.url) { if(source.url.isBlank()) null else ExoPlayer.Builder(context.applicationContext).build().apply {
-        setAudioAttributes(AudioAttributes.DEFAULT,true); setHandleAudioBecomingNoisy(true)
-        setMediaItem(MediaItem.fromUri(source.url)); prepare(); playWhenReady=true
-    } }
+    val source = model.video ?: return
+    val queue = model.videoQueue
+    val pager = rememberPagerState(initialPage = model.videoIndex) { queue.size }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val motion = LocalMotionEnabled.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val interfaceDensity = LocalDensity.current
+    val activity = remember(context) { context.mediaActivity() }
+    val rotation = remember(activity) { activity?.let(::VideoOrientation) }
+    val preferences = remember { VideoSessionPreferences() }
+    DisposableEffect(rotation) { onDispose { rotation?.restore() } }
+    LaunchedEffect(pager.settledPage) { model.seekVideoPage(pager.settledPage) }
+
+    fun navigate(delta: Int) {
+        val destination = pager.targetPage + delta
+        if (destination !in queue.indices) return
+        scope.launch {
+            if (motion) pager.animateScrollToPage(destination)
+            else pager.scrollToPage(destination)
+        }
+    }
+
+    Dialog(onDismissRequest = model::closeVideo,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        DisposableEffect(view) {
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+        }
+        CompositionLocalProvider(LocalDensity provides interfaceDensity, LocalGlassScene provides null) {
+            MaterialTheme(colorScheme = videoColors()) {
+                VerticalPager(
+                    state = pager, modifier = Modifier.fillMaxSize().background(Color.Black),
+                    userScrollEnabled = queue.size > 1 && !landscape,
+                    beyondViewportPageCount = if (queue.size > 1) 1 else 0,
+                    key = { if (queue.size > 1) queue[it].threadId else it },
+                ) { page ->
+                    if (page == model.videoIndex) {
+                        VideoPlaybackPage(
+                            source, model, window, landscape, queue.size > 1 && !landscape,
+                            preferences, pageIndex = page, pageCount = queue.size,
+                            onPage = ::navigate, onRotate = {
+                                rotation?.request(if (landscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+                            },
+                        )
+                    } else VideoPoster(queue[page].cover)
+                }
+            }
+        }
+    }
+}
+
+private class VideoSessionPreferences {
+    var muted by mutableStateOf(false)
+    var speed by mutableFloatStateOf(1f)
+    var volume by mutableFloatStateOf(1f)
+}
+
+@Composable
+private fun VideoPoster(url: String) {
+    val cover = remember(url) { IdentityParser.imageUrl(url) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (cover.isNotBlank()) AsyncImage(model = cover, contentDescription = null,
+            modifier = Modifier.fillMaxSize(), imageLoader = LocalAppImageLoader.current, contentScale = ContentScale.Fit)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun VideoPlaybackPage(
+    source: VideoSource, model: TiebaViewModel, window: android.view.Window?, landscape: Boolean,
+    swipePages: Boolean, preferences: VideoSessionPreferences, pageIndex: Int, pageCount: Int,
+    onPage: (Int) -> Unit, onRotate: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current
+    val playableUrl = remember(source.url) { MediaParser.playable(source.url) }
+    val player = remember(playableUrl) {
+        playableUrl.takeIf(String::isNotEmpty)?.let {
+            ExoPlayer.Builder(context.applicationContext).setSeekBackIncrementMs(5_000).build().apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, true)
+                setHandleAudioBecomingNoisy(true)
+                volume = if (preferences.muted) 0f else preferences.volume
+                setPlaybackSpeed(preferences.speed)
+                setMediaItem(MediaItem.fromUri(it))
+                prepare()
+                playWhenReady = lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            }
+        }
+    }
     var playing by remember(player) { mutableStateOf(false) }
     var buffering by remember(player) { mutableStateOf(player!=null) }
     var ended by remember(player) { mutableStateOf(false) }
+    var firstFrame by remember(player) { mutableStateOf(false) }
     var error by remember(player) { mutableStateOf<String?>(null) }
     var position by remember(player) { mutableLongStateOf(0) }
     var duration by remember(player) { mutableLongStateOf(0) }
-    var seeking by remember { mutableStateOf<Float?>(null) }
-    var muted by remember { mutableStateOf(false) }
+    var seeking by remember(player) { mutableStateOf<Long?>(null) }
+    var seekable by remember(player) { mutableStateOf(false) }
+    var seekOrigin by remember(player) { mutableLongStateOf(0L) }
+    var scrubWasPlaying by remember(player) { mutableStateOf(false) }
+    var lastPreviewAt by remember(player) { mutableLongStateOf(0L) }
+    var tracks by remember(player) { mutableStateOf(Tracks.EMPTY) }
+    var qualityMenu by remember(player) { mutableStateOf(false) }
+    var timeBarFocused by remember(player) { mutableStateOf(false) }
+    var gestureFeedback by remember(player) { mutableStateOf<String?>(null) }
+    var gestureActive by remember(player) { mutableStateOf(false) }
+    var wantsToPlay by remember(player) { mutableStateOf(player?.playWhenReady == true) }
     var controls by remember { mutableStateOf(true) }
     var speedMenu by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(1f) }
     val holdSpeed=remember(player) { VideoHoldSpeed() }
     var boosting by remember(player) { mutableStateOf(false) }
     var multipleTouches by remember(player) { mutableStateOf(false) }
@@ -142,11 +232,6 @@ fun VideoPreview(model: TiebaViewModel) {
         }
     }
     val latestFinishHold by rememberUpdatedState(finishHold)
-    val activity=context as? Activity
-    val originalOrientation=remember { activity?.requestedOrientation }
-    val screenOrientation=LocalConfiguration.current.orientation
-    val originalScreen=remember { screenOrientation }
-    val landscape=screenOrientation==Configuration.ORIENTATION_LANDSCAPE
     val accessibility=remember { context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager }
     var touchExploration by remember { mutableStateOf(accessibility.isTouchExplorationEnabled) }
     DisposableEffect(accessibility) {
@@ -154,21 +239,15 @@ fun VideoPreview(model: TiebaViewModel) {
         accessibility.addTouchExplorationStateChangeListener(listener)
         onDispose { accessibility.removeTouchExplorationStateChangeListener(listener) }
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            if(activity!=null && originalOrientation!=null) {
-                // Rotation-locked devices may retain the forced video rotation. Restore the
-                // starting direction first, then hand orientation back to the user's policy.
-                val restored=if(originalScreen==Configuration.ORIENTATION_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                activity.requestedOrientation=restored
-                activity.window.decorView.postDelayed({
-                    if(activity.requestedOrientation==restored) activity.requestedOrientation=originalOrientation
-                },250)
-            }
-        }
-    }
     DisposableEffect(player,lifecycle) {
         val listener=object: Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                duration = player.duration.coerceAtLeast(0L)
+                seekable = player.isCurrentMediaItemSeekable && duration > 0L
+                tracks = player.currentTracks
+                wantsToPlay = player.playWhenReady
+            }
+            override fun onRenderedFirstFrame() { firstFrame = true }
             override fun onIsPlayingChanged(value: Boolean) {
                 playing=value
                 position=player?.currentPosition?.coerceAtLeast(0) ?: 0
@@ -182,30 +261,87 @@ fun VideoPreview(model: TiebaViewModel) {
                 latestFinishHold(); error="视频暂时无法播放（${e.errorCodeName}）"; buffering=false; controls=true
             }
         }
+        playing = player?.isPlaying == true
+        buffering = player?.playbackState == Player.STATE_BUFFERING
         val observer=LifecycleEventObserver { _,event -> if(event==Lifecycle.Event.ON_PAUSE) {
-            latestFinishHold(); speedMenu=false; player?.pause()
+            scrubWasPlaying = false
+            latestFinishHold()
+            speedMenu = false
+            qualityMenu = false
+            player?.pause()
         } }
         player?.addListener(listener); lifecycle.lifecycle.addObserver(observer)
         onDispose { latestFinishHold(); player?.removeListener(listener); player?.release(); lifecycle.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(player,muted,speed) {
-        player?.volume=if(muted) 0f else 1f
-        if(!holdSpeed.active) player?.setPlaybackSpeed(speed)
+    LaunchedEffect(player, preferences.muted, preferences.speed, preferences.volume) {
+        player?.volume = if (preferences.muted) 0f else preferences.volume
+        if (!holdSpeed.active) player?.setPlaybackSpeed(preferences.speed)
     }
-    LaunchedEffect(player) { while(player!=null) { position=player.currentPosition.coerceAtLeast(0); duration=player.duration.coerceAtLeast(0); delay(250) } }
-    LaunchedEffect(playing,controls,seeking,speedMenu,touchExploration,error,model.videoError,
-        buffering,model.videoLoading,boosting,interactionTick,controlFocused) {
-        if(controls && VideoControlsPolicy.canAutoHide(playing,buffering || model.videoLoading,
-            seeking!=null,speedMenu,touchExploration,boosting,error!=null || model.videoError!=null,controlFocused)) {
-            delay(VideoControlsPolicy.AutoHideDelay); controls=false
+    LaunchedEffect(player, playing, controls, touchExploration, seeking != null) {
+        if (player != null && (controls || touchExploration || !playing) && seeking == null) {
+            position = player.currentPosition.coerceAtLeast(0)
+            while (playing) {
+                delay(100)
+                position = player.currentPosition.coerceAtLeast(0)
+            }
         }
     }
-    val togglePlayback: () -> Unit = {
+    val failure = model.videoError ?: error ?: if (player == null && !model.videoLoading) "视频地址不可用" else null
+    val scrubbing = seeking != null
+    val controlsPinned = gestureActive || !VideoControlsPolicy.canAutoHide(
+        playing = playing, busy = buffering || model.videoLoading, seeking = scrubbing, menuOpen = speedMenu || qualityMenu,
+        touchExploration = touchExploration, holding = boosting, failed = failure != null,
+        controlFocused = controlFocused || timeBarFocused,
+    )
+    LaunchedEffect(controls, controlsPinned, boosting, interactionTick) {
+        if (controls && !controlsPinned && !boosting) {
+            delay(VideoControlsPolicy.AutoHideDelay)
+            controls = false
+        }
+    }
+    LaunchedEffect(gestureFeedback, gestureActive) {
+        if (gestureFeedback != null && !gestureActive) {
+            delay(750)
+            gestureFeedback = null
+        }
+    }
+    fun seekTo(target: Long, preview: Boolean = false) {
+        if (!seekable || player == null) return
+        player.setSeekParameters(if (preview) SeekParameters.CLOSEST_SYNC else SeekParameters.DEFAULT)
+        player.seekTo(target.coerceIn(0, duration))
+    }
+    fun beginSeek(target: Long) {
+        if (!seekable || player == null) return
+        seekOrigin = player.currentPosition.coerceIn(0, duration)
+        scrubWasPlaying = player.playWhenReady
+        player.pause()
+        seeking = target
+        lastPreviewAt = 0L
+        revealControls()
+    }
+    fun finishSeek(target: Long, cancelled: Boolean) {
+        if (seeking == null) return
+        position = (if (cancelled) seekOrigin else target).coerceIn(0, duration)
+        seekTo(position)
+        seeking = null
+        if (scrubWasPlaying && lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) player?.play()
+        scrubWasPlaying = false
+        revealControls()
+    }
+    val togglePlayback: () -> Unit = letPlayback@{
         latestFinishHold(); revealControls()
-        player?.let { if(ended) { it.seekTo(0); it.play() } else if(it.isPlaying) it.pause() else it.play() }
+        if (scrubbing) return@letPlayback
+        player?.let {
+            if (error != null) return@let
+            if (ended) { it.seekTo(0); it.play() }
+            else if (it.playWhenReady) it.pause() else it.play()
+        }
     }
     val latestTogglePlayback by rememberUpdatedState(togglePlayback)
-    val latestToggleControls by rememberUpdatedState<() -> Unit> { controls=!controls; interactionTick++ }
+    val latestToggleControls by rememberUpdatedState<() -> Unit> {
+        if (!controlsPinned) controls = !controls
+        interactionTick++
+    }
     val latestBeginHold by rememberUpdatedState<() -> Unit> {
         if(player!=null && !multipleTouches && !touchExploration && error==null && model.videoError==null && !model.videoLoading) {
             holdSpeed.begin(player.isPlaying,player.playbackParameters.speed)?.let { rate ->
@@ -213,249 +349,156 @@ fun VideoPreview(model: TiebaViewModel) {
             }
         }
     }
-    Dialog(onDismissRequest=model::closeVideo,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
-        val view=LocalView.current
-        DisposableEffect(view) {
-            val window=(view.parent as? DialogWindowProvider)?.window
-            val controller=window?.let { WindowCompat.getInsetsController(it,view) }
-            controller?.apply {
-                isAppearanceLightStatusBars=false; isAppearanceLightNavigationBars=false
-                systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsetsCompat.Type.systemBars())
-            }
-            onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (player != null) AndroidView(
+            factory = { LayoutInflater.from(it).inflate(R.layout.video_player, null, false) as PlayerView },
+            update = { it.player = player; it.keepScreenOn = wantsToPlay && failure == null },
+            modifier = Modifier.fillMaxSize(), onRelease = { it.player = null },
+        )
+        if (!firstFrame) VideoPoster(source.cover)
+        val showControls = (controls || controlsPinned) && !boosting
+        Box(Modifier.fillMaxSize()
+            .semantics {
+                role=Role.Button
+                contentDescription="视频画面，播放时长按左右两侧临时2倍速，松手恢复"
+                if (!controlsPinned) onClick(if(showControls) "隐藏播放控件" else "显示播放控件") {
+                    latestToggleControls(); true
+                }
+                customActions = buildList {
+                    if (player != null && failure == null) add(CustomAccessibilityAction("播放或暂停") { latestTogglePlayback(); true })
+                    if (pageIndex > 0) add(CustomAccessibilityAction("上一个视频") { onPage(-1); true })
+                    if (pageIndex + 1 < pageCount) add(CustomAccessibilityAction("下一个视频") { onPage(1); true })
+                }
+            }.onKeyEvent { event ->
+                if(event.type==KeyEventType.KeyUp && (event.key==Key.Spacebar || event.key==Key.Enter)) {
+                    latestTogglePlayback(); true
+                } else false
+            }.focusable()
+            .pointerInput(player,touchExploration) {
+                detectTapGestures(onTap={ latestToggleControls() }, onDoubleTap = { latestTogglePlayback() },
+                    onLongPress=if(touchExploration) null else { point ->
+                        if(VideoControlsPolicy.isHoldEdge(point.x,size.width.toFloat())) latestBeginHold()
+                    },onPress={
+                        try { tryAwaitRelease() } finally { latestFinishHold() }
+                    })
+            }.pointerInput(player) {
+                try {
+                    awaitPointerEventScope {
+                        while(true) {
+                            val count=awaitPointerEvent(PointerEventPass.Initial).changes.count { it.pressed }
+                            if(count>1) { multipleTouches=true; latestFinishHold() }
+                            if(count==0) multipleTouches=false
+                        }
+                    }
+                } finally { multipleTouches=false; latestFinishHold() }
+            }.videoDragInput(
+                enabled = player != null && failure == null && !touchExploration,
+                pageSwipe = swipePages,
+                onStart = {
+                    latestFinishHold()
+                    revealControls()
+                    gestureActive = true
+                    gestureFeedback = null
+                },
+                duration = { if (seekable) duration else 0L },
+                position = { player?.currentPosition ?: 0L },
+                readBrightness = { window.videoBrightness(context) },
+                writeBrightness = { value -> window?.let { it.attributes = it.attributes.apply { screenBrightness = value } } },
+                readVolume = { if (preferences.muted) 0f else preferences.volume },
+                writeVolume = { value -> preferences.muted = false; preferences.volume = value },
+                onPreview = { gestureFeedback = it },
+                onFinish = { target ->
+                    target?.let { seekTo(it) }
+                    gestureActive = false
+                    revealControls()
+                },
+            ))
+        val busy = failure == null && (model.videoLoading || buffering)
+        var showLoading by remember(player) { mutableStateOf(false) }
+        LaunchedEffect(busy) {
+            if (busy) delay(220)
+            showLoading = busy
         }
-        CompositionLocalProvider(LocalDensity provides interfaceDensity) {
-        MaterialTheme(colorScheme=videoColors()) {
-            val layer=rememberGraphicsLayer()
-            val scene=remember(layer) { GlassScene(layer) }
-            CompositionLocalProvider(LocalGlassScene provides scene) {
-                BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-                    val target=maxOf(48.dp,LocalTouchTarget.current)
-                    val preferredWidth=if(landscape) minOf(maxWidth*.64f,560.dp) else maxWidth*.88f
-                    // At the largest interface scale, widen only enough for
-                    // four genuine touch targets and the speed label.
-                    val dockWidth=maxOf(preferredWidth,target*3+maxOf(target,64.dp)+16.dp).coerceAtMost(maxWidth)
-                    Box(Modifier.fillMaxSize().then(if (LocalRichEffects.current) Modifier.captureGlassScene(scene) else Modifier)) {
-                        if(player!=null) AndroidView(
-                            factory={ LayoutInflater.from(it).inflate(R.layout.video_player,null,false) as PlayerView },
-                            update={ it.player=player },modifier=Modifier.fillMaxSize(),onRelease={ it.player=null })
-                    }
-                    val showControls=(controls || !playing || touchExploration) && !boosting
-                    Box(Modifier.fillMaxSize()
-                        .semantics {
-                            role=Role.Button
-                            contentDescription="视频画面，播放时长按左右两侧临时2倍速，松手恢复"
-                            onClick(if(showControls) "隐藏播放控件" else "显示播放控件") { latestToggleControls(); true }
-                            customActions=listOf(CustomAccessibilityAction("播放或暂停") { latestTogglePlayback(); true })
-                        }.onKeyEvent { event ->
-                            if(event.type==KeyEventType.KeyUp && (event.key==Key.Spacebar || event.key==Key.Enter)) {
-                                latestTogglePlayback(); true
-                            } else false
-                        }.focusable()
-                        .pointerInput(player,touchExploration) {
-                            detectTapGestures(onTap={ latestToggleControls() },
-                                onLongPress=if(touchExploration) null else { point ->
-                                    if(VideoControlsPolicy.isHoldEdge(point.x,size.width.toFloat())) latestBeginHold()
-                                },onPress={
-                                    try { tryAwaitRelease() } finally { latestFinishHold() }
-                                })
-                        }.pointerInput(player) {
-                            try {
-                                awaitPointerEventScope {
-                                    while(true) {
-                                        val count=awaitPointerEvent(PointerEventPass.Initial).changes.count { it.pressed }
-                                        if(count>1) { multipleTouches=true; latestFinishHold() }
-                                        if(count==0) multipleTouches=false
-                                    }
-                                }
-                            } finally { multipleTouches=false; latestFinishHold() }
-                        })
-                    val failure=model.videoError ?: error
-                    if((model.videoLoading || buffering) && failure==null) {
-                        AppCircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp),color=Color.White,strokeWidth=2.dp)
-                    }
-                    val motion=LocalMotionEnabled.current
-                    AnimatedVisibility(
-                        visible=showControls,
-                        enter=fadeIn(tween(if(motion) HydrogenMotion.VideoControlsEnterDuration else 0,easing=HydrogenMotion.EaseOut)),
-                        exit=fadeOut(tween(if(motion) HydrogenMotion.VideoControlsExitDuration else 0,easing=HydrogenMotion.EaseOut)),
-                        modifier=Modifier.fillMaxSize().onFocusChanged { controlFocused=it.hasFocus }.focusGroup()) {
-                        Box(Modifier.fillMaxSize()) {
-                            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha=.55f),Color.Transparent)))
-                                .statusBarsPadding().padding(horizontal=12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                VideoGlassButton("关闭视频",Icons.Outlined.Close,model::closeVideo)
-                                Text(if(landscape) source.title else "视频",style=MaterialTheme.typography.titleSmall,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis,
-                                    modifier=Modifier.weight(1f).padding(horizontal=12.dp))
-                            }
-                            // Orbit belongs to the screen edge, independent of letterboxing.
-                            // Keep the gesture-bar clearance even while system bars are hidden.
-                            Column(Modifier.align(Alignment.BottomCenter).width(dockWidth)
-                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility.only(WindowInsetsSides.Bottom))
-                                .padding(bottom=if(landscape) 12.dp else 16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                                if(!landscape && source.title.isNotBlank()) Text(source.title,
-                                    modifier=Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,bottom=8.dp),
-                                    style=MaterialTheme.typography.titleSmall,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                GlassPanel(Modifier.fillMaxWidth(),backdrop=true,liquid=true,tintStrength=.42f) {
-                                    Column(Modifier.padding(horizontal=8.dp,vertical=8.dp)) {
-                                        // Keep labels inside the rounded upper corners at large UI scales.
-                                        Row(Modifier.fillMaxWidth().padding(horizontal=24.dp)
-                                            .offset(y=target/2-10.dp),verticalAlignment=Alignment.CenterVertically,
-                                            horizontalArrangement=Arrangement.SpaceBetween) {
-                                            Text(videoTime(seeking?.toLong() ?: position),style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.85f))
-                                            Text(videoTime(duration),style=MaterialTheme.typography.labelSmall,color=Color.White.copy(alpha=.65f))
-                                        }
-                                        VideoProgress(player=player,playing=playing,seeking=seeking!=null,
-                                            value=seeking ?: position.toFloat(),duration=duration,enabled=player!=null && duration>0,
-                                            onValueChange={ revealControls(); seeking=it },
-                                            onValueChangeFinished={ seeking?.let { position=it.toLong(); player?.seekTo(position) }; seeking=null; revealControls() },
-                                            modifier=Modifier.fillMaxWidth())
-                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                                            VideoDockButton(if(playing) "暂停" else if(ended) "重新播放" else "播放",
-                                                if(playing) Icons.Outlined.Pause else if(ended) Icons.Outlined.Replay else Icons.Outlined.PlayArrow,
-                                                enabled=player!=null && failure==null,emphasized=true,onClick=togglePlayback)
-                                            Box {
-                                                TextButton(onClick={ revealControls(); speedMenu=true },enabled=player!=null,
-                                                    contentPadding=PaddingValues(horizontal=2.dp),
-                                                    modifier=Modifier.widthIn(min=target).height(target)) {
-                                                    Text("${speed}×",style=MaterialTheme.typography.labelLarge,maxLines=1,
-                                                        color=if(player!=null) Color.White else Color.White.copy(alpha=.38f))
-                                                }
-                                                VideoSpeedMenu(speedMenu,speed,onDismiss={ speedMenu=false; revealControls() },
-                                                    onSelect={ speed=it; speedMenu=false; revealControls() })
-                                            }
-                                            VideoDockButton(if(muted) "开启声音" else "静音",
-                                                if(muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,enabled=player!=null) {
-                                                muted=!muted; revealControls()
-                                            }
-                                            VideoDockButton(if(landscape) "退出全屏" else "全屏播放",
-                                                if(landscape) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen) {
-                                                latestFinishHold(); revealControls()
-                                                activity?.requestedOrientation=if(landscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                            }
-                                        }
-                                    }
+        when {
+            gestureFeedback != null -> VideoFeedback(gestureFeedback.orEmpty(), Modifier.align(Alignment.Center))
+            busy && showLoading && !scrubbing -> VideoLoading(model.videoLoading, firstFrame, Modifier.align(Alignment.Center))
+            !busy && failure == null && !scrubbing && !wantsToPlay -> VideoCenterButton(
+                ended, landscape, Modifier.align(Alignment.Center), togglePlayback,
+            )
+            ended && failure == null -> VideoCenterButton(true, landscape, Modifier.align(Alignment.Center), togglePlayback)
+        }
+
+        val motion = LocalMotionEnabled.current
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn(if (motion) tween(150, easing = HydrogenMotion.EaseOut) else snap()),
+            exit = fadeOut(if (motion) tween(110, easing = HydrogenMotion.EaseOut) else snap()),
+            modifier = Modifier.fillMaxSize().onFocusChanged { controlFocused = it.hasFocus }.focusGroup(),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                VideoTopBar(pageIndex, pageCount, source, landscape, model::closeVideo, onPage,
+                    Modifier.align(Alignment.TopCenter))
+                VideoBottomBar(
+                    source = source, landscape = landscape, playing = wantsToPlay && !ended, ended = ended,
+                    enabled = player != null && failure == null, muted = preferences.muted, speed = preferences.speed,
+                    time = videoTime(seeking ?: position), total = videoTime(duration),
+                    onPlayback = togglePlayback, onMute = { preferences.muted = !preferences.muted; revealControls() },
+                    onRotate = { latestFinishHold(); revealControls(); onRotate() },
+                    speedMenu = speedMenu, onSpeedMenu = { speedMenu = it; revealControls() },
+                    onSpeed = { preferences.speed = it; speedMenu = false; revealControls() },
+                    qualityMenu = qualityMenu, onQualityMenu = { qualityMenu = it; revealControls() },
+                    qualityChoices = remember(tracks) { tracks.videoQualityChoices() },
+                    selectedQuality = player?.trackSelectionParameters?.overrides?.values?.firstOrNull(),
+                    onQuality = { choice ->
+                        player?.let {
+                            it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_VIDEO).apply {
+                                    if (choice != null) setOverrideForType(choice)
+                                }.build()
+                        }
+                        qualityMenu = false
+                        revealControls()
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    VideoTimeline(
+                        player = player, playing = playing, position = position, duration = duration,
+                        enabled = seekable && failure == null, modifier = Modifier.fillMaxWidth(),
+                        onFocus = { timeBarFocused = it }, onStart = ::beginSeek,
+                        onMove = { target ->
+                            if (seeking != null) {
+                                seeking = target
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastPreviewAt >= 160) {
+                                    lastPreviewAt = now
+                                    seekTo(target, preview = true)
                                 }
                             }
-                        }
-                    }
-                    AnimatedVisibility(boosting,enter=fadeIn(tween(if(motion) 140 else 0)),
-                        exit=fadeOut(tween(if(motion) 120 else 0)),modifier=Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top=26.dp)) {
-                        GlassPanel(backdrop=true,liquid=true) {
-                            Row(Modifier.padding(horizontal=18.dp,vertical=11.dp).semantics { liveRegion=LiveRegionMode.Polite },
-                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                ThemeIcon(Icons.Outlined.FastForward,null,Modifier.size(20.dp),tint=Color.White)
-                                Text("2× 倍速播放",color=Color.White,style=MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                    if(failure!=null) GlassPanel(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max=420.dp),backdrop=true) {
-                        Column(Modifier.padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(failure,color=Color.White,style=MaterialTheme.typography.bodyMedium)
-                            Row {
-                                BubbleTextButton(onClick={ controls=true; if(player!=null) { error=null; player.prepare(); player.play() } else model.previewVideo(source) }) { Text("重试") }
-                                if(source.threadId.isNotBlank()) BubbleTextButton(onClick={ model.closeVideo(); model.officialThread(source.threadId) }) { Text("原帖查看") }
-                            }
-                        }
-                    }
+                        },
+                        onStop = ::finishSeek,
+                    )
                 }
             }
         }
-        }
+        if (boosting) VideoFeedback("2× 倍速播放", Modifier.align(Alignment.TopCenter)
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 20.dp))
+        if (failure != null) VideoFailure(failure, Modifier.align(Alignment.Center), onRetry = {
+            revealControls()
+            if (player != null && error != null) {
+                error = null
+                firstFrame = false
+                player.prepare()
+                player.play()
+            } else model.retryVideo()
+        }, onOriginal = source.threadId.takeIf(String::isNotBlank)?.let { id ->
+            { model.closeVideo(); model.officialThread(id) }
+        })
     }
 }
 
-@Composable
-private fun VideoDockButton(label: String,icon: androidx.compose.ui.graphics.vector.ImageVector,
-    enabled: Boolean = true,emphasized: Boolean = false,onClick: () -> Unit) {
-    val target=maxOf(48.dp,LocalTouchTarget.current)
-    val interaction=remember { MutableInteractionSource() }
-    IconButton(onClick=onClick,enabled=enabled,interactionSource=interaction,
-        modifier=Modifier.size(target).pressMotion(interaction)) {
-        Box(Modifier.size(target).clip(CircleShape)
-            .background(if(emphasized) Color(0xFFEDF2D8).copy(alpha=if(enabled) 1f else .38f) else Color.White.copy(alpha=.045f)),
-            contentAlignment=Alignment.Center) {
-            ThemeIcon(icon,label,Modifier.size(if(emphasized) 28.dp else 26.dp),
-                tint=if(emphasized) Color(0xFF203D2D) else Color.White.copy(alpha=if(enabled) 1f else .38f))
-        }
-    }
-}
-
-@Composable
-private fun VideoGlassButton(label: String,icon: androidx.compose.ui.graphics.vector.ImageVector,onClick: () -> Unit) {
-    val target=maxOf(48.dp,LocalTouchTarget.current)
-    val interaction=remember { MutableInteractionSource() }
-    IconButton(onClick=onClick,interactionSource=interaction,modifier=Modifier.size(target).pressMotion(interaction)) {
-        GlassPanel(Modifier.size(36.dp),backdrop=true,liquid=true,tintStrength=.42f) {
-            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { ThemeIcon(icon,label,tint=Color.White,modifier=Modifier.size(20.dp)) }
-        }
-    }
-}
-
-private fun videoTime(ms: Long): String = "%d:%02d".format(ms/60000,(ms/1000)%60)
-
-@Composable
-private fun VideoSpeedMenu(expanded: Boolean,speed: Float,onDismiss: () -> Unit,onSelect: (Float) -> Unit) {
-    // Compact visuals, with a genuine 48 physical dp target even at reduced UI scale.
-    val target=LocalTouchTarget.current
-    val interfaceDensity=LocalDensity.current
-    val fontScale=interfaceDensity.fontScale
-    val rowHeight=maxOf(target,(MaterialTheme.typography.labelMedium.lineHeight.value*fontScale+8).dp)
-    val rowWidth=maxOf(96.dp,(40*fontScale+42).dp)
-    DropdownMenu(expanded,onDismiss,shape=RoundedCornerShape(26.dp),
-        containerColor=MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation=0.dp,shadowElevation=6.dp,
-        border=BorderStroke(.6.dp,MaterialTheme.colorScheme.outlineVariant)) {
-        // Like Dialog, Popup may install the system density. Keep the compact rows
-        // in the same interface/font scale as the dock, without shrinking touch targets.
-        CompositionLocalProvider(LocalDensity provides interfaceDensity) {
-        listOf(.5f,1f,1.25f,1.5f,2f).forEach { value ->
-            DropdownMenuItem(onClick={ onSelect(value) },
-                text={ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
-                    verticalAlignment=Alignment.CenterVertically) {
-                    Text("${value}×",style=MaterialTheme.typography.labelMedium,maxLines=1)
-                    if(speed==value) ThemeIcon(Icons.Outlined.Check,null,Modifier.size(14.dp))
-                } },
-                contentPadding=PaddingValues(horizontal=12.dp),
-                modifier=Modifier.padding(horizontal=4.dp).width(rowWidth).requiredHeight(rowHeight)
-                    .bubbleBackground(RoundedCornerShape(22.dp),selected=speed==value)
-                    .semantics { selected=speed==value })
-        }
-        }
-    }
-}
-
-/** A single canvas keeps track and thumb on exactly the same centre line.
- * The transparent native Slider retains seeking, keyboard and progress semantics. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun VideoProgress(player: Player?,playing: Boolean,seeking: Boolean,
-    value: Float,duration: Long,enabled: Boolean,onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,modifier: Modifier = Modifier) {
-    val maximum=duration.coerceAtLeast(1).toFloat()
-    val clamped=value.coerceIn(0f,maximum)
-    val framePosition=remember(player) { mutableLongStateOf(player?.currentPosition?.coerceAtLeast(0) ?: 0) }
-    LaunchedEffect(player, playing) {
-        if (player != null && playing) while (true) {
-            withFrameNanos { framePosition.longValue = player.currentPosition.coerceAtLeast(0) }
-        }
-    }
-    Box(modifier.height(maxOf(48.dp,LocalTouchTarget.current)),contentAlignment=Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            // Read the frame state only during drawing: no per-frame dock/blur recomposition.
-            // Sample the real player clock, so pause, buffering, seeks and rate changes never ease behind.
-            val playhead=if(playing && !seeking) framePosition.longValue.toFloat().coerceIn(0f,maximum) else clamped
-            val inset=6.dp.toPx()
-            val start=Offset(inset,size.height/2)
-            val end=Offset((size.width-inset).coerceAtLeast(inset),start.y)
-            val thumb=Offset(start.x+(end.x-start.x)*playhead/maximum,start.y)
-            drawLine(Color.White.copy(alpha=.3f),start,end,3.dp.toPx(),StrokeCap.Round)
-            if(playhead>0) drawLine(Color.White,start,thumb,3.dp.toPx(),StrokeCap.Round)
-            drawCircle(Color.White.copy(alpha=if(enabled) 1f else .38f),4.dp.toPx(),thumb)
-        }
-        Slider(value=clamped,onValueChange=onValueChange,onValueChangeFinished=onValueChangeFinished,
-            valueRange=0f..maximum,enabled=enabled,
-            thumb={ Spacer(Modifier.size(12.dp)) },track={ Spacer(Modifier.fillMaxWidth().height(3.dp)) },
-            modifier=Modifier.fillMaxSize().semantics { contentDescription="视频播放进度" })
-    }
+internal fun videoTime(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0L) / 1000
+    val minutes = seconds / 60
+    return if (minutes >= 60) "%d:%02d:%02d".format(minutes / 60, minutes % 60, seconds % 60)
+    else "%d:%02d".format(minutes, seconds % 60)
 }

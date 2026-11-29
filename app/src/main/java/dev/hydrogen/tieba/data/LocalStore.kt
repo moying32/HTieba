@@ -51,6 +51,18 @@ class LocalStore(context: Context) {
         set(value) {
             if (value.isFinite()) preferences.edit().putFloat("glass_transparency", value.coerceIn(0f, 1f)).apply()
         }
+    var navigationFadeEnabled: Boolean
+        get() = preferences.getBoolean("navigation_fade_enabled", true)
+        set(value) { preferences.edit().putBoolean("navigation_fade_enabled", value).apply() }
+    var navigationFadeTransparency: Float?
+        get() = preferences.getFloat("navigation_fade_transparency", Float.NaN).takeIf(Float::isFinite)?.coerceIn(0f, 1f)
+        set(value) {
+            val edit = preferences.edit()
+            when {
+                value == null -> edit.remove("navigation_fade_transparency").apply()
+                value.isFinite() -> edit.putFloat("navigation_fade_transparency", value.coerceIn(0f, 1f)).apply()
+            }
+        }
     private fun previousGlassAccent() = when (oldVisualStyle) {
         "Frost" -> preferences.getString("frost_accent_color", "535A99")
         "Margin" -> preferences.getString("margin_accent_color", "00AEEC")
@@ -142,6 +154,32 @@ class LocalStore(context: Context) {
             if (value.isBlank()) remove("draft:$key") else putString("draft:$key", value)
             putBoolean("draft_uncertain:$key", uncertain)
         }.commit()
+    }
+
+    fun commentImages(key: String): List<DraftImage> = runCatching {
+        DraftAttachments.decode(JSONArray(preferences.getString("draft_images:$key", "[]")), DraftAttachments.ReplyLimit)
+    }.getOrDefault(emptyList())
+
+    fun saveCommentDraft(key: String, text: String, images: List<DraftImage>) {
+        preferences.edit().writeCommentDraft(key, text, images).apply()
+    }
+
+    suspend fun commitCommentDraft(key: String, text: String, images: List<DraftImage>, uncertain: Boolean = false,
+        movedFrom: String? = null): Boolean = withContext(Dispatchers.IO) {
+        preferences.edit().apply {
+            writeCommentDraft(key, text, images)
+            putBoolean("draft_uncertain:$key", uncertain)
+            if (movedFrom != null) {
+                writeCommentDraft(movedFrom, "", emptyList())
+                remove("draft_uncertain:$movedFrom")
+            }
+        }.commit()
+    }
+
+    private fun android.content.SharedPreferences.Editor.writeCommentDraft(key: String, text: String,
+        images: List<DraftImage>) = apply {
+        if (text.isBlank()) remove("draft:$key") else putString("draft:$key", text)
+        if (images.isEmpty()) remove("draft_images:$key") else putString("draft_images:$key", DraftAttachments.encode(images).toString())
     }
 
     fun cloudWrite(owner: String): CloudWriteState? = CloudWriteState.restore(owner, preferences.getString("cloud_write:$owner", "").orEmpty())

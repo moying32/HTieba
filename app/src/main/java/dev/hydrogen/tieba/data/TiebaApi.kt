@@ -114,14 +114,14 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
         ), authenticated = true)
     }
 
-    internal suspend fun comment(forumId: String, forumName: String, threadId: String, parent: PostItem?, text: String, target: PostItem?, owner: String, beforeSubmit: suspend () -> Unit) {
-        require(text.trim().isNotEmpty()) { "评论内容不能为空" }
+    internal suspend fun comment(forumId: String, forumName: String, threadId: String, parent: PostItem?, content: String,
+        target: PostItem?, session: WriteSession, beforeSubmit: suspend () -> Unit) {
+        require(content.isNotBlank()) { "评论内容不能为空" }
         require(forumId.isNotBlank()) { "没有获取到吧信息，请刷新后重试" }
         val reply = NativeProtocol.replyFields(parent, target)
-        val session = try { writeSession(owner) } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-            catch (error: Exception) { throw CommentPreparationException(error) }
+        session.requireCurrent()
         val fields = mutableMapOf(
-            "fid" to forumId, "kw" to forumName, "tid" to threadId, "content" to text.trim(),
+            "fid" to forumId, "kw" to forumName, "tid" to threadId, "content" to content,
             "tbs" to session.tbs,
             "cuid" to "baidutiebaapp$installationId",
             "anonymous" to "0", "new_vcode" to "1", "is_ad" to "0", "is_giftpost" to "0",

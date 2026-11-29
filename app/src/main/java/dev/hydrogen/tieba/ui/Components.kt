@@ -106,11 +106,17 @@ private fun BadgeImage(badge: UserBadge) {
 }
 
 @Composable
-fun PostImage(url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun PostImage(url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop,
+    previewAvailable: Boolean = true,
+) {
     var state by remember(url) { mutableIntStateOf(0) }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).semantics {
-        contentDescription = "帖子图片，点击放大"
-        stateDescription = when (state) { 1 -> "已加载"; 2 -> "加载失败，可打开大图重试"; else -> "正在加载" }
+        contentDescription = if (previewAvailable) "帖子图片，点击放大" else "附件缩略图"
+        stateDescription = when (state) {
+            1 -> "已加载"
+            2 -> if (previewAvailable) "加载失败，可打开大图重试" else "缩略图加载失败"
+            else -> "正在加载"
+        }
     }, contentAlignment = Alignment.Center) {
         if (state != 1) ThemeIcon(if (state == 2) Icons.Outlined.ImageNotSupported else Icons.Outlined.Image, null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant)

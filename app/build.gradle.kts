@@ -13,8 +13,8 @@ android {
         applicationId = "dev.hydrogen.tieba"
         minSdk = 26
         targetSdk = 36
-        versionCode = 49
-        versionName = "0.8.4"
+        versionCode = 53
+        versionName = "0.8.5"
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -67,5 +67,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-ui:1.8.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
+    implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
+    implementation("me.saket.telephoto:flick:0.19.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

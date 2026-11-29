@@ -17,7 +17,7 @@ import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
 internal fun PostActionIcon(icon: ImageVector, description: String?) {
     val vector = if (LocalVisualStyle.current == VisualStyle.Pixel) icon
         else postActionOutlines[icon.name.substringAfterLast('.')] ?: icon
-    ThemeIcon(vector, description, Modifier.size(18.dp), pixelEmphasis = true)
+    ThemeIcon(vector, description, Modifier.size(if (LocalVisualStyle.current == VisualStyle.Pixel) 20.dp else 18.dp), pixelEmphasis = true)
 }
 
 private val postActionOutlines = mapOf(

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import dev.hydrogen.tieba.data.ForumItem
 import dev.hydrogen.tieba.data.Person
 import dev.hydrogen.tieba.data.ThreadItem
+import dev.hydrogen.tieba.data.VideoSource
 import dev.hydrogen.tieba.data.IdentitySurface
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -112,6 +113,10 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
             val following=pane.following
             val load: (Boolean) -> Unit = { refresh -> if(following) model.loadFollowing(refresh) else model.loadStream(refresh) }
             val visible = feed.threads.filterNot(model.contentFilters::hides)
+            val videoQueue = remember(visible) {
+                visible.filter { it.video.isNotBlank() || it.videoCover.isNotBlank() }
+                    .map { VideoSource(it.video, it.videoCover, it.title, it.id, it.forum) }
+            }
             if (visible.isNotEmpty()) AutoPage(scroll, feed) { load(false) }
             RefreshableList(feed.loading, { load(true) }, hasContent = feed.threads.isNotEmpty()) {
             LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 132.dp)) {
@@ -126,7 +131,9 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
                     EmptyState("当前内容已被本机过滤", "可以加载下一页，或到设置 → 阅读与媒体 → 本机内容过滤管理。")
                 }
                 items(visible, key = { it.id }, contentType = { "thread" }) {
-                    FeedThread(model, it, onImage, filtering = true, recommendation = !pane.following)
+                    CompositionLocalProvider(LocalOpenVideo provides { source -> model.previewVideo(source, videoQueue) }) {
+                        FeedThread(model, it, onImage, filtering = true, recommendation = !pane.following)
+                    }
                 }
                 if (feed.threads.isNotEmpty()) item { PaginationFooter(feed.loadingMore, feed.error, feed.hasMore) { load(false) } }
             }

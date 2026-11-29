@@ -1,0 +1,16 @@
+2026-11-28 媒体预览重做
+
+直接引入 androidx.media3:media3-exoplayer-hls:1.8.0、me.saket.telephoto:zoomable-image-coil3:0.19.0 和 me.saket.telephoto:flick:0.19.0。项目继续使用 Media3 ExoPlayer/UI 1.8.0 与 Coil 3.3.0。新增模块和 Telephoto 引入的 Poko annotations 0.18.7、kotlinx.collections.immutable 0.4.0 采用 Apache License 2.0。完整协议见同目录文件。项目自身代码仍采用 GPL-3.0-only。
+
+AndroidX Media3 1.8.0
+https://github.com/androidx/media/tree/1.8.0
+
+Telephoto 0.19.0
+Copyright 2025 Saket Narayan
+https://github.com/saket/telephoto/tree/0.19.0
+
+Poko annotations 0.18.7
+https://github.com/drewhamilton/Poko
+
+kotlinx.collections.immutable 0.4.0
+https://github.com/Kotlin/kotlinx.collections.immutable

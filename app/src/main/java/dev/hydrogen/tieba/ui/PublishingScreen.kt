@@ -84,6 +84,8 @@ fun PublishingScreen(model: TiebaViewModel) {
         }
         LayeredInputCard {
             Text("图片", style = MaterialTheme.typography.titleSmall)
+            Text("支持透明图片和 GIF。GIF 的宽高须在 2048 像素内，文件不超过 8 MiB。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             BubbleOutlinedButton(onClick = {
                 val remaining = 9 - draft.images.size
                 if (remaining == 1) singlePicker.launch(photoPickerRequest())
@@ -95,7 +97,7 @@ fun PublishingScreen(model: TiebaViewModel) {
             }
             draft.images.chunked(3).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { image -> Column(Modifier.weight(1f)) {
-                    PostImage(image.uri, Modifier.fillMaxWidth().aspectRatio(1f))
+                    PostImage(image.uri, Modifier.fillMaxWidth().aspectRatio(1f), previewAvailable = false)
                     val index = draft.images.indexOf(image)
                     Text("${index + 1} · " + when (image.stage) {
                         UploadStage.Queued -> "等待上传"

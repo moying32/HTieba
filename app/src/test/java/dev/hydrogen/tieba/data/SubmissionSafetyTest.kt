@@ -5,11 +5,54 @@ import okhttp3.FormBody
 import okio.Buffer
 import okio.ForwardingSink
 import okio.buffer
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
 
 class SubmissionSafetyTest {
+    @Test fun attachmentsRestoreTheirOrderAndRetryInvalidIdentifiers() {
+        val first = DraftImage("content://photos/1", "#(pic,${"a".repeat(32)},1280,720)\n")
+        val second = DraftImage("content://photos/2", "#(pic,bad,640,480)\n")
+        val third = DraftImage("content://photos/3", "#(pic,${"c".repeat(32)},640,480)\n")
+        val stored = DraftAttachments.encode(listOf(first, second, first, DraftImage("file:///local/image"), third))
+        val restored = DraftAttachments.decode(stored, DraftAttachments.ReplyLimit)
+        assertEquals(listOf(first, DraftImage(second.uri), third), restored)
+        assertEquals("正文 👍\n" + first.code + third.code, DraftAttachments.content(" 正文 👍 ", listOf(first, third)))
+        assertEquals(first.code, DraftAttachments.content(" ", listOf(first)))
+        assertEquals("正文 👍", DraftAttachments.content(" 正文 👍 ", emptyList()))
+        assertThrows(IllegalArgumentException::class.java) { DraftAttachments.content("回复", restored) }
+    }
+
+    @Test fun uploadResponseUsesConfirmedImageInfoOverTheProxiedPreview() {
+        val id = "1234567890abcdef".repeat(3)
+        val response = JSONObject()
+            .put("imageInfo", "$id,192,144,false")
+            .put("imageSrc", "https://gss3.bdstatic.com/timg?src=https%3A%2F%2Ftiebapic.baidu.com%2Fforum%2Fpic%2Fitem%2F$id.jpg")
+        assertEquals("#(pic,$id,192,144)\n", uploadedImageCode(response, 384, 288))
+        assertNull(uploadedImageCode(response.put("imageInfo", "$id,0,144,false"), 384, 288))
+        assertEquals("#(pic,$id,384,288)\n", uploadedImageCode(
+            response.put("imageBaseSrc", "https://tiebapic.baidu.com/forum/pic/item/$id.jpg?size=full"), 384, 288,
+        ))
+    }
+
+    @Test fun gifDimensionsUseUnsignedBytesAndRejectOversizedFiles() {
+        val gif = "GIF89a".encodeToByteArray() + byteArrayOf(0, 8, -1, 0, 0, 0, 0)
+        assertEquals(2048 to 255, PublishingImageFormat.gifSize(gif))
+        assertNull(PublishingImageFormat.gifSize("notGif".encodeToByteArray()))
+        assertThrows(IllegalArgumentException::class.java) { PublishingImageFormat.gifSize(gif.copyOf(6)) }
+        gif[6] = 1
+        assertThrows(IllegalArgumentException::class.java) { PublishingImageFormat.gifSize(gif) }
+    }
+
+    @Test fun animatedWebpIsDistinguishedFromWebpWithTransparency() {
+        val header = "RIFF0000WEBPVP8X0000".encodeToByteArray() + byteArrayOf(0x10)
+        assertFalse(PublishingImageFormat.isAnimatedWebp(header))
+        header[20] = 0x12
+        assertTrue(PublishingImageFormat.isAnimatedWebp(header))
+        assertFalse(PublishingImageFormat.isAnimatedWebp(header.copyOf(20)))
+    }
+
     @Test fun submissionWaitsForDurableMarker() = runBlocking {
         val attempt = SubmissionAttempt()
         val events = mutableListOf<String>()
@@ -155,7 +198,7 @@ class SubmissionSafetyTest {
 
     @Test fun draftRestartRetainsOrderAndUploadedCodesButResetsTransientWork() {
         val original = PublishingDraft("owner", "测试", "标题", "正文", listOf(
-            DraftImage("content://pictures/2", "#(pic,id,20,30)\n"),
+            DraftImage("content://pictures/2", "#(pic,0123456789abcdef0123456789abcdef,20,30)\n"),
             DraftImage("content://pictures/1", stage = UploadStage.Uploading, percent = 45),
         ), sending = true, progress = "上传中", uncertain = true)
         val restored = PublishingDraft.decode("owner", original.encode(), "default")

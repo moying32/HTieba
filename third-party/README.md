@@ -11,3 +11,5 @@
 将来发布 APK、引入上游源码或新增素材时，应按实际分发集合重新核对来源和通知；本文件不是最终二进制的完整 SBOM。
 
 0.7.10新增jsoup 1.21.2（MIT），授权保留于`app/src/main/assets/third_party_licenses/jsoup.txt`。APK Release另附从实际releaseRuntimeClasspath及原始依赖归档收集的第三方通知包；保守依赖清单不等于R8后精确类清单。
+
+0.8.5 新增 Media3 HLS 1.8.0、Telephoto 0.19.0 的 Coil 3 适配及 Flick。见[媒体组件来源和通知](../app/src/main/assets/third_party_licenses/media-notices.txt)；完整协议随源码及 APK 保留。

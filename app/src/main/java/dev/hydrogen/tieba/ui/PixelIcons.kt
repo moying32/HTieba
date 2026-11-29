@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import dev.hydrogen.tieba.data.VisualStyle
 import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
 import kotlin.math.abs
-import kotlin.math.floor
+import kotlin.math.round
 
 @Composable
 internal fun ThemeIcon(
@@ -43,19 +43,32 @@ internal fun ThemeIcon(
         role = Role.Image
     }
     Canvas(modifier.then(semantics).size(24.dp)) {
-        val unit = floor(size.minDimension / 16f).coerceAtLeast(1f)
-        val origin = Offset(floor((size.width - 16 * unit) / 2f), floor((size.height - 16 * unit) / 2f))
-        val cellSize = unit + if (pixelEmphasis && unit >= 2f) 1f else 0f
-        for (index in glyph) {
-            val column = index % 16
-            val x = if (mirror) 15 - column else column
-            drawRect(tint, origin + Offset(x * unit, index / 16 * unit), Size(cellSize, cellSize))
+        val unit = size.minDimension * .91f / maxOf(glyph.width, glyph.height)
+        val left = (size.width - glyph.width * unit) / 2f
+        val top = (size.height - glyph.height * unit) / 2f
+        val weight = if (pixelEmphasis) .34f else .23f
+        for (index in glyph.cells) {
+            val column = index % 16 - glyph.minX
+            val x = if (mirror) glyph.width - 1 - column else column
+            val y = index / 16 - glyph.minY
+            val x0 = round(left + x * unit - weight * unit / 2f)
+            val y0 = round(top + y * unit - weight * unit / 2f)
+            val x1 = round(left + (x + 1f + weight / 2f) * unit)
+            val y1 = round(top + (y + 1f + weight / 2f) * unit)
+            drawRect(tint, Offset(x0, y0), Size(x1 - x0, y1 - y0))
         }
     }
 }
 
+private class PixelGlyph(val cells: IntArray) {
+    val minX = cells.minOf { it % 16 }
+    val minY = cells.minOf { it / 16 }
+    val width = cells.maxOf { it % 16 } - minX + 1
+    val height = cells.maxOf { it / 16 } - minY + 1
+}
+
 /** Each path is drawn on a 16×16 grid, using hexadecimal x/y pairs. */
-private fun glyph(vararg paths: String): IntArray {
+private fun glyph(vararg paths: String): PixelGlyph {
     val cells = linkedSetOf<Int>()
     for (path in paths) {
         val points = path.split(' ').map { it[0].digitToInt(16) to it[1].digitToInt(16) }
@@ -76,21 +89,21 @@ private fun glyph(vararg paths: String): IntArray {
             }
         }
     }
-    return cells.toIntArray()
+    return PixelGlyph(cells.toIntArray())
 }
 
-private val chat = glyph("32 c2 e4 eb db 6b 3e 3b 2b 24 32", "56 a6", "58 88")
+private val chat = glyph("32 c2 e4 ea cb 7b 4e 4b 3b 2a 24 32", "55 b5", "58 98")
 private val left = glyph("82 27 8c", "37 d7", "38 d8")
 private val right = glyph("72 d7 7c", "27 c7", "28 c8")
 private val picture = glyph("32 d2 dd 3d 32", "3a 66 a9 b7 da", "a5 b5 a6 b6")
 private val heart = glyph("73 54 33 25 28 7d cd e8 e5 d3 b3 94 73", "6c 8e dc")
 private val pixelIcons = mapOf(
-    "Home" to glyph("18 81 e8", "28 81 d8", "38 3d 6d 69 99 9d cd c8", "59 5c", "ad bd"),
-    "Explore" to glyph("52 b2 e5 ea bd 5d 2a 25 52", "75 b4 ab 4c 75", "86 69", "96 79"),
-    "Add" to glyph("82 8d", "72 7d", "27 d7", "28 d8"),
+    "Home" to glyph("17 71 81 e7", "38 3d 6d 68 98 9d cd c8"),
+    "Explore" to glyph("51 a1 e5 ea ad 5d 1a 15 51", "b4 99 4b 68 b4", "a5 59"),
+    "Add" to glyph("73 7c", "83 8c", "37 c7", "38 c8"),
     "ChatBubbleOutline" to chat,
     "ChatBubble" to chat,
-    "PersonOutline" to glyph("61 a1 c3 c6 a8 68 46 43 61", "3b 5a ba db dd 3d 3b"),
+    "PersonOutline" to glyph("61 91 b3 b5 97 67 45 43 61", "2d 2b 49 b9 db dd 2d"),
     "Person" to glyph("61 a1 c3 c6 a8 68 46 43 61", "54 b4", "55 b5", "3b 5a ba db dd 3d 3b", "4c cc"),
     "Search" to glyph("42 92 b4 b9 9b 4b 29 24 42", "a9 ee", "a8 ed"),
     "Refresh" to glyph("28 26 44 a4 d7", "d3 d7 97", "d9 db bd 5d 2a"),

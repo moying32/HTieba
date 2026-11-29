@@ -81,7 +81,7 @@ class CommunityParserTest {
         assertNull(ThreadStorage.decode(JSONObject("""{"id":"1","title":"旧记录"}""")).views)
     }
     @Test fun publishingDraftKeepsImagesAndUncertainSubmissionAcrossRestart() {
-        val draft = PublishingDraft("owner", "电脑", "标题", "正文", listOf(DraftImage("content://picker/1", "#(pic,id,10,20)")), uncertain = true)
+        val draft = PublishingDraft("owner", "电脑", "标题", "正文", listOf(DraftImage("content://picker/1", "#(pic,0123456789abcdef0123456789abcdef,10,20)\n")), uncertain = true)
         assertEquals(draft, PublishingDraft.decode("owner", draft.encode(), "其他吧"))
         assertEquals("默认", PublishingDraft.decode("owner", "broken", "默认").forum)
     }

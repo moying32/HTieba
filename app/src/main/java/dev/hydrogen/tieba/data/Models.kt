@@ -65,7 +65,10 @@ data class ImageGallery(val sources: List<ImageSource>, val initialIndex: Int = 
 fun ThreadItem.galleryImages(): List<ImageSource> = imageSources.filter { it.url(ImageQuality.Original).isNotBlank() }
     .let { known -> known + images.filter { url -> known.none { url in listOf(it.preview, it.medium, it.high, it.original) } }.map(::ImageSource) }
 
-data class VideoSource(val url: String = "", val cover: String = "", val title: String = "贴吧视频", val threadId: String = "")
+data class VideoSource(
+    val url: String = "", val cover: String = "", val title: String = "贴吧视频",
+    val threadId: String = "", val forum: String = "",
+)
 data class HotTopic(val id: String, val title: String, val description: String, val discussions: Long?, val rank: Int, val tag: Int)
 
 data class PostItem(

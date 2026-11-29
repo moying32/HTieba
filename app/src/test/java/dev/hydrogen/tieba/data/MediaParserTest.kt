@@ -129,4 +129,12 @@ class MediaParserTest {
         assertEquals("https://tiebapic.baidu.com/forum/cover.jpg?tbpicau=cover",parts.single().videoCover)
         assertEquals("",MediaParser.video(JSONObject("""{"src":"https://tiebapic.baidu.com/cover.jpg"}""")))
     }
+    @Test fun imageSaveUsesProvidedNonCroppedFileAndKeepsSignature() {
+        val preview = "https://tiebapic.baidu.com/forum/wh%3D160%2C160/sign=abc/00000000000000000000000000000000.jpg"
+        val high = "https://tiebapic.baidu.com/forum/pic/item/00000000000000000000000000000000.jpg?sig=a%2Bb"
+        assertEquals(high, ImageSource(preview = preview, high = high, original = preview).downloadAddress(false))
+        assertNull(ImageSource(preview = preview, original = preview).downloadAddress(true))
+        assertNull(ImageSource(preview = high).downloadAddress(false))
+        assertEquals(high, ImageSource(preview = high).downloadAddress(true))
+    }
 }

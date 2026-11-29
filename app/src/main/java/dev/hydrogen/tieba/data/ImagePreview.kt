@@ -52,3 +52,10 @@ internal fun ImageGallery.withDetailImages(detail: ThreadPage): ImageGallery {
         )
     })
 }
+
+/** Save the actual high quality file returned by the service, without reconstructing signatures. */
+internal fun ImageSource.downloadAddress(allowOnlyKnownAddress: Boolean): String? =
+    sequenceOf(original, high).map(IdentityParser::imageUrl)
+        .firstOrNull { it.isNotBlank() && !isCropped(it) }
+        ?: if (allowOnlyKnownAddress) IdentityParser.imageUrl(url(ImageQuality.Original))
+            .takeIf { it.isNotBlank() && !isCropped(it) } else null

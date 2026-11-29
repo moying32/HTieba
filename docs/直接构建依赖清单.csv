@@ -22,3 +22,6 @@ debugImplementation,androidx.compose.ui:ui-tooling,由BOM/Gradle解析；本表�
 构建插件,org.jetbrains.kotlin.android,2.2.21,JetBrains / Kotlin contributors,https://github.com/JetBrains/kotlin,build.gradle.kts
 构建插件,org.jetbrains.kotlin.plugin.compose,2.2.21,JetBrains / Kotlin contributors,https://github.com/JetBrains/kotlin,build.gradle.kts
 implementation,org.jsoup:jsoup,1.21.2,Jonathan Hedley / jsoup contributors,https://jsoup.org/,app/build.gradle.kts
+implementation,androidx.media3:media3-exoplayer-hls,1.8.0,Google AndroidX Media / contributors,https://github.com/androidx/media,app/build.gradle.kts
+implementation,me.saket.telephoto:zoomable-image-coil3,0.19.0,Saket Narayan / contributors,https://github.com/saket/telephoto,app/build.gradle.kts
+implementation,me.saket.telephoto:flick,0.19.0,Saket Narayan / contributors,https://github.com/saket/telephoto,app/build.gradle.kts

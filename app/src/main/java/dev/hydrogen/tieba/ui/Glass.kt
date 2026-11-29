@@ -25,11 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -144,12 +146,35 @@ fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid:
     }
 }
 
+internal fun Modifier.frostedNavigationLabel(tint: Color, opacity: Float): Modifier = drawWithCache {
+    val radius = size.height / 2f
+    val center = Offset(size.width / 2f, radius)
+    val brush = Brush.radialGradient(
+        0f to tint.copy(alpha = opacity),
+        .46f to tint.copy(alpha = opacity),
+        .72f to tint.copy(alpha = opacity * .55f),
+        1f to tint.copy(alpha = 0f),
+        center = center,
+        radius = radius,
+    )
+    val horizontalScale = size.width / size.height
+    onDrawBehind {
+        scale(scaleX = horizontalScale, scaleY = 1f, pivot = center) {
+            drawCircle(brush, radius, center)
+        }
+    }
+}
+
+internal const val NavigationGlassTintStrength = .76f
+
 @Composable
 fun GlassNavigation(model: TiebaViewModel) {
     val motion = LocalMotionEnabled.current
     val design = currentDesign
     val rich = LocalRichEffects.current
     val style = LocalVisualStyle.current
+    // Label tint feathers out over the same blurred scene as the surrounding bar.
+    val labelOpacity = navigationFadeOpacity(model.navigationFadeEnabled && rich, model.navigationFadeTransparency)
     val scope = rememberCoroutineScope()
     val position = remember { Animatable(model.tab.ordinal.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
@@ -167,7 +192,7 @@ fun GlassNavigation(model: TiebaViewModel) {
         }
     }
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-        GlassPanel(Modifier.widthIn(max = 500.dp).fillMaxWidth(), backdrop = true, liquid = true,
+        GlassPanel(Modifier.widthIn(max = 500.dp).fillMaxWidth(), backdrop = true, liquid = true, tintStrength = NavigationGlassTintStrength,
             focus = { ((if (dragging) NavigationPhysics.resist(tracked) else position.value) + .5f) / 5f }) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
                 val slot = maxWidth / HomeTab.entries.size
@@ -227,27 +252,28 @@ fun GlassNavigation(model: TiebaViewModel) {
                         val interaction = remember { MutableInteractionSource() }
                         val pressed by interaction.collectIsPressedAsState()
                         val colors = MaterialTheme.colorScheme
+                        val labelBacking = if (labelOpacity > 0f && !active) {
+                            Modifier.frostedNavigationLabel(colors.surface, labelOpacity)
+                        } else Modifier
                         Column(Modifier.weight(1f).clip(lensShape)
+                            .then(labelBacking)
                             .background(if (pressed) colors.onSurface.copy(alpha = .08f) else Color.Transparent)
                             .clickable(interactionSource = interaction, indication = null,
                                 role = if (destination == HomeTab.Compose) Role.Button else Role.Tab) { model.navigateTab(destination) }
                             .semantics { selected = active }.heightIn(min = 60.dp).padding(vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             val tint = if (active || destination == HomeTab.Compose) colors.primary else colors.onSurfaceVariant
-                            val iconBackground = when {
-                                rich && !active -> Modifier.background(colors.surface.copy(alpha = .92f), RoundedCornerShape(8.dp))
-                                style == VisualStyle.Claude && destination == HomeTab.Compose ->
-                                    Modifier.background(colors.primary, RoundedCornerShape(9.dp))
-                                else -> Modifier
+                            Column(Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                val claudeAction = style == VisualStyle.Claude && destination == HomeTab.Compose
+                                Box(if (claudeAction) Modifier.background(colors.primary, RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp) else Modifier) {
+                                    ThemeTabIcon(destination, active, Modifier.size(if (style == VisualStyle.Pixel) 25.dp else 23.dp),
+                                        if (claudeAction) colors.onPrimary else tint)
+                                }
+                                Text(destination.title, style = MaterialTheme.typography.labelMedium,
+                                    color = if (active) colors.primary else colors.onSurfaceVariant)
                             }
-                            Box(iconBackground.padding(horizontal = 5.dp, vertical = 1.dp)) {
-                                ThemeTabIcon(destination, active, Modifier.size(23.dp),
-                                    if (style == VisualStyle.Claude && destination == HomeTab.Compose) colors.onPrimary else tint)
-                            }
-                            Text(destination.title, style = MaterialTheme.typography.labelMedium,
-                                color = if (active) colors.primary else colors.onSurfaceVariant,
-                                modifier = (if (rich && !active) Modifier.background(colors.surface.copy(alpha = .92f), RoundedCornerShape(5.dp))
-                                    else Modifier).padding(horizontal = 4.dp))
                         }
                     }
                 }

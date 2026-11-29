@@ -4,7 +4,7 @@
 
 [0.1–0.4](#0104-原生客户端起步) · [0.5](#05-阅读与交互) · [0.6](#06-输入图库与播放器) · [0.7](#07-聊天稳定性与应用更新) · [0.8](#08-发布流程个人内容与主题)
 
-GitHub 公开预览版有 [0.7.6](https://github.com/moying32/HTieba/releases/tag/v0.7.6)、[0.7.10](https://github.com/moying32/HTieba/releases/tag/v0.7.10)、[0.7.11-dev.3](https://github.com/moying32/HTieba/releases/tag/v0.7.11-dev.3)、[0.8.3](https://github.com/moying32/HTieba/releases/tag/v0.8.3) 和 [0.8.4](https://github.com/moying32/HTieba/releases/tag/v0.8.4)。其他条目来自本地开发、构建或验收记录。
+GitHub 公开预览版有 [0.7.6](https://github.com/moying32/HTieba/releases/tag/v0.7.6)、[0.7.10](https://github.com/moying32/HTieba/releases/tag/v0.7.10)、[0.7.11-dev.3](https://github.com/moying32/HTieba/releases/tag/v0.7.11-dev.3)、[0.8.3](https://github.com/moying32/HTieba/releases/tag/v0.8.3)、[0.8.4](https://github.com/moying32/HTieba/releases/tag/v0.8.4) 和 [0.8.5](https://github.com/moying32/HTieba/releases/tag/v0.8.5)。其他条目来自本地开发、构建或验收记录。
 
 ## 0.1–0.4 原生客户端起步
 
@@ -230,6 +230,10 @@ GitHub 公开预览版有 [0.7.6](https://github.com/moying32/HTieba/releases/ta
 - 第二轮调整像素短控件的轮廓和状态，扩展 Claude 风阅读、输入与发布入口样式。玻璃滑杆改用专门的轨道和滑块，常驻阅读和输入控件改用实色，浮层采样未就绪时回退实色。
 - 第三轮调整 Android 系统返回键及左右边缘手势的退场过渡，复查推荐页头像、搜索、刷新和互动符号。实机观察到玻璃最高透明度时底栏仍受背景干扰，深色像素搜索页的禁用提交按钮仍保留圆胶囊。
 - GitHub 预览版提供同版本码 49 的第三轮 APK。该包留档有 300 项本地测试、发布 Lint 0 错误和 APK 验签记录。[返工与验收记录](iteration-084-theme-rework.md) · [GitHub 预览版](https://github.com/moying32/HTieba/releases/tag/v0.8.4)
+
+### 0.8.4（49） · 媒体预览开发包
+
+- 接入 Media3 HLS 与 Telephoto，调整视频拖拽、全屏方向恢复和图片翻页、缩放及下滑退出。单台 Android 16 实测普通视频、横屏返回、多图手势及原图保存。该开发包未替换 GitHub 上的 0.8.4 安装包，其改动随 0.8.5 发布。
 
 ### 0.8.5（50） · 图片与表情回复
 

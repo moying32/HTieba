@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import dev.hydrogen.tieba.ui.theme.HydrogenTheme
+import dev.hydrogen.tieba.ui.theme.SurfaceFinish
+import dev.hydrogen.tieba.ui.theme.currentDesign
 
 @Composable
 fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
@@ -85,6 +87,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                         "appearance" -> {
                             StylePicker(model)
                             if (model.customTheme == null && model.visualStyle == VisualStyle.Liquid) GlassPreferences(model)
+                            if (currentDesign.finish != SurfaceFinish.Solid) NavigationFadePreferences(model)
                             SectionLabel("推荐页正文行数")
                             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 (2..6).forEach { lines ->
@@ -281,7 +284,37 @@ private fun GlassPreferences(model: TiebaViewModel) {
 }
 
 @Composable
-private fun GlassTransparencyPreview() {
+private fun NavigationFadePreferences(model: TiebaViewModel) {
+    val rich = LocalRichEffects.current
+    val enabled = model.navigationFadeEnabled
+    val transparency = model.navigationFadeTransparency
+    PreferenceSwitch(
+        "底栏标签渐隐",
+        if (rich) "在未选中的标签下显示渐隐毛玻璃" else "开启「显示玻璃效果」后生效",
+        enabled, model::changeNavigationFadeEnabled,
+    )
+    if (!enabled) return
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("渐隐中心透明度", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("${(transparency * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+        }
+        if (rich) GlassTransparencyPreview(navigationLabelOpacity = navigationFadeOpacity(true, transparency))
+        GlassSlider(
+            value = transparency,
+            onValueChange = model::previewNavigationFadeTransparency,
+            onValueChangeFinished = model::saveNavigationFadeTransparency,
+            valueRange = 0f..1f, steps = 0, label = "渐隐中心透明度",
+        )
+        Text("数值越高，标签底色越淡", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun GlassTransparencyPreview(navigationLabelOpacity: Float? = null) {
     val scheme = MaterialTheme.colorScheme
     val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     val scene = remember(layer) { GlassScene(layer) }
@@ -300,10 +333,15 @@ private fun GlassTransparencyPreview() {
             }
         }
         CompositionLocalProvider(LocalGlassScene provides scene) {
-            GlassPanel(Modifier.fillMaxWidth(.59f).heightIn(min = 40.dp), backdrop = true, liquid = true) {
+            GlassPanel(Modifier.fillMaxWidth(.59f).heightIn(min = 40.dp), backdrop = true, liquid = true,
+                tintStrength = if (navigationLabelOpacity == null) 1f else NavigationGlassTintStrength) {
                 Box(Modifier.heightIn(min = 40.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("玻璃预览", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    val backing = if (navigationLabelOpacity != null && navigationLabelOpacity > 0f) {
+                        Modifier.frostedNavigationLabel(scheme.surface, navigationLabelOpacity)
+                    } else Modifier
+                    Text(if (navigationLabelOpacity == null) "玻璃预览" else "底栏预览",
+                        style = MaterialTheme.typography.labelLarge, color = scheme.onSurface,
+                        modifier = backing.padding(horizontal = 18.dp, vertical = 4.dp))
                 }
             }
         }

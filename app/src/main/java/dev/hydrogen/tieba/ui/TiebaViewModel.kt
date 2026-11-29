@@ -20,7 +20,6 @@ import dev.hydrogen.tieba.data.BaiduSession
 import dev.hydrogen.tieba.data.LoginExpiredException
 import dev.hydrogen.tieba.data.DiscoveryPage
 import dev.hydrogen.tieba.data.TiebaRejectedException
-import dev.hydrogen.tieba.data.CommentPreparationException
 import dev.hydrogen.tieba.data.*
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -31,6 +30,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -61,7 +61,9 @@ data class FloorState(val parent: PostItem, val posts: List<PostItem> = emptyLis
 data class ComposerState(
     val thread: ThreadItem, val parent: PostItem? = null, val text: String = "", val sending: Boolean = false,
     val error: String? = null, val uncertain: Boolean = false, val owner: String = "guest", val target: PostItem? = null,
+    val images: List<DraftImage> = emptyList(), val progress: String = "",
 ) {
+    val hasContent get() = text.isNotBlank() || images.isNotEmpty()
     val draftKey get() = "$owner:${thread.id}:${parent?.id.orEmpty()}${target?.let { ":${it.id}" }.orEmpty()}"
 }
 
@@ -183,12 +185,37 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var videoError by mutableStateOf<String?>(null)
         private set
+    var videoQueue by mutableStateOf(emptyList<VideoSource>())
+        private set
+    var videoIndex by mutableIntStateOf(0)
+        private set
     private var videoJob: Job? = null
     fun changeImageQuality(value: ImageQuality) { store.imageQuality=value; imageQuality=value }
     suspend fun resolveImageGallery(gallery: ImageGallery): ImageGallery =
         gallery.withDetailImages(api.detail(gallery.threadId, 1))
-    fun previewVideo(source: VideoSource) {
-        videoJob?.cancel(); video=source; videoError=null
+    fun previewVideo(source: VideoSource) = previewVideo(source, emptyList())
+
+    fun previewVideo(source: VideoSource, queue: List<VideoSource>) {
+        val index = queue.indexOfFirst { it.threadId == source.threadId }
+        videoQueue = if (index >= 0) queue else listOf(source)
+        videoIndex = index.coerceAtLeast(0)
+        loadVideo(videoQueue[videoIndex])
+    }
+
+    fun seekVideoPage(index: Int) {
+        if (index == videoIndex || index !in videoQueue.indices) return
+        videoIndex = index
+        loadVideo(videoQueue[index])
+    }
+
+    fun retryVideo() {
+        videoQueue.getOrNull(videoIndex)?.let(::loadVideo)
+    }
+
+    private fun loadVideo(source: VideoSource) {
+        videoJob?.cancel()
+        video = source
+        videoError = null
         videoLoading=source.url.isBlank()
         if(!videoLoading) return
         videoJob=viewModelScope.launch {
@@ -197,13 +224,24 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 val detail=api.detail(source.threadId,1)
                 val url=detail.thread.video.ifBlank { detail.posts.flatMap { it.content }.firstOrNull { it.video.isNotBlank() }?.video.orEmpty() }
                 require(url.isNotBlank()) { "贴吧未返回可直接播放的视频地址，请在原帖查看" }
-                video=source.copy(url=url)
-            } catch(e: CancellationException) { throw e
-            } catch(e: Exception) { videoError=friendly(e)
-            } finally { videoLoading=false }
+                if (isActive) video = source.copy(url = url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isActive) videoError = friendly(e)
+            } finally {
+                if (isActive) videoLoading = false
+            }
         }
     }
-    fun closeVideo() { videoJob?.cancel(); video=null; videoLoading=false; videoError=null }
+
+    fun closeVideo() {
+        videoJob?.cancel()
+        video = null
+        videoQueue = emptyList()
+        videoLoading = false
+        videoError = null
+    }
     fun loadHotTopics() {
         if(hotLoading) return
         hotLoading=true; hotError=null
@@ -310,6 +348,11 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var glassTransparency by mutableFloatStateOf(store.glassTransparency)
         private set
+    var navigationFadeEnabled by mutableStateOf(store.navigationFadeEnabled)
+        private set
+    private var customNavigationFadeTransparency by mutableStateOf(store.navigationFadeTransparency)
+    val navigationFadeTransparency: Float
+        get() = resolveNavigationFadeTransparency(glassTransparency, customNavigationFadeTransparency)
     var glassPalette by mutableStateOf(store.glassPalette)
         private set
     var accentColor by mutableStateOf(customTheme?.let(store::customAccent) ?: store.accentColor)
@@ -1112,7 +1155,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     },
                 )
                 publishing = publishing?.copy(progress = "正在提交帖子…")
-                val id = api.publish(forum.name, forum.forumId, draft.title.trim(), draft.text.trim() + images.joinToString("", prefix = if (images.isEmpty()) "" else "\n") { it.code }, draft.owner) {
+                val id = api.publish(forum.name, forum.forumId, draft.title.trim(), DraftAttachments.content(draft.text, images), draft.owner) {
                     attempt.beforeDispatch {
                         val live = publishing ?: return@beforeDispatch false
                         currentSubmission(generation, draft.owner) && live.owner == draft.owner &&
@@ -1325,6 +1368,14 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun changeRichEffects(value: Boolean) { richEffects = value; store.richEffects = value }
     fun previewGlassTransparency(value: Float) { glassTransparency = value.coerceIn(0f, 1f) }
     fun saveGlassTransparency() { store.glassTransparency = glassTransparency }
+    fun changeNavigationFadeEnabled(enabled: Boolean) {
+        navigationFadeEnabled = enabled
+        store.navigationFadeEnabled = enabled
+    }
+    fun previewNavigationFadeTransparency(value: Float) {
+        if (value.isFinite()) customNavigationFadeTransparency = value.coerceIn(0f, 1f)
+    }
+    fun saveNavigationFadeTransparency() { store.navigationFadeTransparency = customNavigationFadeTransparency }
     fun changeGlassPalette(value: GlassPalette) {
         store.glassPalette = value
         glassPalette = value
@@ -1347,7 +1398,13 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 val result = api.account()
                 account = result
                 if (previous.uid != result.uid || previous.loggedIn != result.loggedIn) {
+                    val guestReply = composer?.takeIf { result.loggedIn && it.owner == "guest" && reading?.id == it.thread.id }
+                    val guestReplyFloor = composerFloorReturn
                     resetSubmissionAccount(result.uid)
+                    if (guestReply != null) {
+                        composer = guestReply
+                        composerFloorReturn = guestReplyFloor
+                    }
                     chatJob?.cancel(); groupChats = GroupChatsState(); chats.bind(AccountState())
                     resetSignStatuses()
                     followingJob?.cancel(); following = FeedState()
@@ -1478,7 +1535,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         composerFloorReturn = floor
         closeFloor()
         val uncertain = store.draftUncertain(state.draftKey)
-        composer = state.copy(text = store.draft(state.draftKey), uncertain = uncertain,
+        composer = state.copy(text = store.draft(state.draftKey), images = store.commentImages(state.draftKey), uncertain = uncertain,
             error = if (uncertain) "上次发送结果未确认，请先查看原帖，避免重复发送" else null)
     }
 
@@ -1486,13 +1543,21 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         val current = composer ?: return
         if (current.sending || current.uncertain || value.length > 10000) return
         composer = current.copy(text = value, error = null)
-        store.saveDraft(current.draftKey, value)
+        store.saveCommentDraft(current.draftKey, value, current.images)
+    }
+
+    fun editCommentImages(draftKey: String, images: List<DraftImage>) {
+        val current = composer ?: return
+        if (current.draftKey != draftKey || current.sending || current.uncertain) return
+        val selected = images.filter { it.uri.startsWith("content://") }.distinctBy { it.uri }.take(DraftAttachments.ReplyLimit)
+        composer = current.copy(images = selected, error = null)
+        store.saveCommentDraft(draftKey, current.text, selected)
     }
 
     fun closeComposer() {
         val current = composer ?: return
-        if (current.sending) return
-        store.saveDraft(current.draftKey, current.text)
+        if (current.sending || pending == "comment-review") return
+        store.saveCommentDraft(current.draftKey, current.text, current.images)
         composer = null
         composerFloorReturn?.takeIf { reading?.id == current.thread.id }?.let { previous ->
             floor = previous.copy(loading = false)
@@ -1505,15 +1570,19 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun acknowledgeCommentResult(sent: Boolean = false) {
         val current = composer ?: return
-        if (current.sending || pending != null) return
+        if (current.sending || !current.uncertain || pending != null) return
         pending = "comment-review"
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val saved = store.commitDraft(current.draftKey, if (sent) "" else current.text)
+                val next = if (sent) current.copy(text = "", images = emptyList()) else current
+                val saved = store.commitCommentDraft(current.draftKey, next.text, next.images)
                 if (composer == current) {
-                    composer = if (saved) current.copy(text = if (sent) "" else current.text, uncertain = false, error = null)
+                    composer = if (saved) next.copy(uncertain = false, error = null)
                         else current.copy(error = "未能保存核对结果，请检查存储空间")
-                    if (saved && sent) closeComposer()
+                    if (saved && sent) {
+                        pending = null
+                        closeComposer()
+                    }
                 }
             } finally { if (pending == "comment-review") pending = null }
         }
@@ -1522,26 +1591,69 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun sendComment() {
         val original = composer ?: return
         val current = if (original.owner == "guest" && account.loggedIn) original.copy(owner = account.uid) else original
-        if (pending != null || current.sending || current.uncertain || current.text.isBlank() || !requireAccount()) return
+        if (pending != null || current.sending || current.uncertain || !current.hasContent || !requireAccount()) return
         if (current.owner != account.uid) {
-            composer = current.copy(error = "账号已切换，请关闭后重新打开回复框")
+            composer = original.copy(error = "账号已切换，请关闭后重新打开回复框")
+            return
+        }
+        val movedFrom = original.draftKey.takeIf { it != current.draftKey }
+        if (movedFrom != null && (store.draftUncertain(current.draftKey) || store.draft(current.draftKey).isNotBlank() ||
+                store.commentImages(current.draftKey).isNotEmpty())) {
+            composer = original.copy(error = "当前账号已有这条回复的草稿，请关闭后重新打开查看")
             return
         }
         pending = "comment:${current.thread.id}"
-        composer = current.copy(sending = true, error = null)
+        composer = original.copy(sending = true, progress = "准备发送…", error = null)
         val generation = ++submissionGeneration
         submissionJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val attempt = SubmissionAttempt()
+            val queue = PublishingUploadQueue(current.images)
+            var savedDraft = original
             try {
+                if (!store.commitCommentDraft(current.draftKey, current.text, current.images, movedFrom = movedFrom)) {
+                    throw IOException("无法保存评论草稿，已停止发送")
+                }
+                savedDraft = current
+                if (!currentSubmission(generation, current.owner)) return@launch
+                composer = current.copy(sending = true, progress = "准备发送…", error = null)
                 val fid = current.thread.forumId.ifBlank { api.forum(current.thread.forum, 1).forumId }
-                api.comment(fid, current.thread.forum, current.thread.id, current.parent, current.text, current.target, current.owner) {
+                if (fid.isBlank()) throw IOException("没有获取到吧信息，请刷新后重试")
+                val session = api.writeSession(current.owner)
+                val images = queue.run(
+                    upload = { image, index ->
+                        api.uploadImage(getApplication(), image.uri, session) { percent ->
+                            viewModelScope.launch {
+                                if (!currentSubmission(generation, current.owner) || queue.activeIndex != index) return@launch
+                                val live = composer ?: return@launch
+                                if (!live.sending || live.images.getOrNull(index)?.code?.isNotBlank() != false) return@launch
+                                composer = live.copy(images = live.images.mapIndexed { i, item ->
+                                    if (i == index) item.copy(stage = UploadStage.Uploading, percent = percent) else item
+                                })
+                            }
+                        }
+                    },
+                    persist = { attachments ->
+                        store.commitCommentDraft(current.draftKey, current.text, attachments)
+                    },
+                    changed = { attachments, index ->
+                        if (!currentSubmission(generation, current.owner)) throw CancellationException()
+                        composer = composer?.copy(images = attachments, progress = "上传图片 ${index + 1}/${current.images.size}")
+                    },
+                )
+                if (!currentSubmission(generation, current.owner)) return@launch
+                composer = composer?.copy(progress = "正在发送评论…")
+                api.comment(fid, current.thread.forum, current.thread.id, current.parent,
+                    DraftAttachments.content(current.text, images), current.target, session) {
                     attempt.beforeDispatch {
-                        currentSubmission(generation, current.owner) && store.commitDraft(current.draftKey, current.text, uncertain = true)
+                        currentSubmission(generation, current.owner) &&
+                            store.commitCommentDraft(current.draftKey, current.text, images, uncertain = true)
                     }
                 }
                 attempt.serverAcknowledged()
                 if (!currentSubmission(generation, current.owner)) return@launch
-                if (!store.commitDraft(current.draftKey, "")) throw IOException("评论已提交，但草稿记录未能清除，请先核对，勿重复发送")
+                if (!store.commitCommentDraft(current.draftKey, "", emptyList())) {
+                    throw IOException("评论已提交，但草稿记录未能清除，请先核对，勿重复发送")
+                }
                 if (!currentSubmission(generation, current.owner)) return@launch
                 composer = null
                 composerFloorReturn = null
@@ -1549,20 +1661,25 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 if (reading?.id == current.thread.id) loadReplies(true)
                 closeFloor()
             } catch (error: CancellationException) {
-                withContext(NonCancellable) { finishCommentFailure(current, generation, attempt, error) }
+                withContext(NonCancellable) { finishCommentFailure(savedDraft, generation, current.owner, attempt, queue, error) }
                 throw error
             } catch (error: Exception) {
-                withContext(NonCancellable) { finishCommentFailure(current, generation, attempt, error) }
+                withContext(NonCancellable) { finishCommentFailure(savedDraft, generation, current.owner, attempt, queue, error) }
             } finally { if (generation == submissionGeneration) { pending = null; submissionJob = null } }
         }
     }
 
-    private suspend fun finishCommentFailure(current: ComposerState, generation: Long, attempt: SubmissionAttempt, error: Exception) {
-        if (!currentSubmission(generation, current.owner)) return
+    private suspend fun finishCommentFailure(draft: ComposerState, generation: Long, requestOwner: String,
+        attempt: SubmissionAttempt, queue: PublishingUploadQueue, error: Exception) {
+        if (!currentSubmission(generation, requestOwner)) return
         val uncertain = attempt.uncertain(error)
-        val saved = store.commitDraft(current.draftKey, current.text, uncertain)
-        if (!currentSubmission(generation, current.owner)) return
-        composer = current.copy(sending = false, uncertain = uncertain || (!saved && attempt.dispatched), error =
+        val images = queue.images.mapIndexed { index, image ->
+            if (index != queue.activeIndex || image.code.isNotBlank()) image else image.copy(
+                stage = if (error is CancellationException) UploadStage.Queued else UploadStage.Failed, percent = 0)
+        }
+        val saved = store.commitCommentDraft(draft.draftKey, draft.text, images, uncertain)
+        if (!currentSubmission(generation, requestOwner)) return
+        composer = draft.copy(sending = false, progress = "", images = images, uncertain = uncertain || (!saved && attempt.dispatched), error =
             (if (error is CancellationException) "已停止等待" else friendly(error)) +
                 if (!saved) "。草稿未能写入存储，请勿关闭编辑器"
                 else if (uncertain) "。草稿已保留，请先核对原帖；取消不能撤回已发送的请求" else "。草稿已保留，可重试")
