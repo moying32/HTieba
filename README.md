@@ -115,7 +115,7 @@ python tools/device.py info    # 设备信息
 
 环境与缓存位于 `.tools/`，不纳入版本管理。Google Maven 当前配置使用阿里云镜像，Maven Central 和 Gradle 使用官方源。具体构建及设备工具见 [`tools/`](tools/)。
 
-2026-11-21反馈整改源码检查通过 **210项单元测试**，完整发布版Lint为 **0错误、51警告、2提示**。这不替代真机验收，详见[本轮记录](docs/feedback-fixes-20261121.md)。`OPEN_SOURCE_CHECK.md`保留2026-11-20的历史开源检查结论，不代表本轮已重新进行上传前检查。
+2026-11-21反馈整改源码检查通过 **210项单元测试**，完整发布版Lint为 **0错误、51警告、2提示**。这不替代真机验收，详见[本轮记录](docs/feedback-fixes-20261121.md)。发布检查见 [上传前检查报告](OPEN_SOURCE_CHECK.md)。
 
 设计稿可离线打开；运行 Node 验证脚本需另行准备 Playwright 及 Chromium，也可通过 `CHROME_PATH` 指定本机浏览器。
 
@@ -132,6 +132,8 @@ python tools/theme_pack.py examples/theme.json examples/paper-sky.h2theme
 ```
 
 ## 开发文档
+
+从 0.1.0 起的功能变化、开发版本和验收结果见[版本更新日志](docs/CHANGELOG.md)。
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
