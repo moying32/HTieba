@@ -96,7 +96,7 @@ private fun FontSettingsContent(model: TiebaViewModel, active: ScriptFontFamilie
             }
             item("import") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("支持 TTF、OTF，单个文件不超过 32 MB。字体仅保存在本机。",
+                    Text("支持 TTF、OTF，单个文件不超过 $MaxImportedFontMiB MB。字体仅保存在本机。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BubbleOutlinedButton(
                         // File providers can report fonts as generic binary files.

@@ -5,12 +5,14 @@ import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 
+internal const val MaxImportedFontMiB = 64
+
 internal data class ImportedFont(val id: String, val name: String, val file: File)
 
 /** Fonts are app-private copies; no URI permissions are needed after import. */
 internal class ImportedFontStore(
     private val directory: File,
-    private val maxBytes: Long = 32L * 1024 * 1024,
+    private val maxBytes: Long = MaxImportedFontMiB * 1024L * 1024,
     private val maxFonts: Int = 12,
 ) {
     fun all(): List<ImportedFont> = directory.listFiles().orEmpty().mapNotNull { file ->
@@ -73,7 +75,7 @@ internal class ImportedFontStore(
     private companion object {
         val storedName = Regex("([a-f0-9]{64})--(.+)\\.(ttf|otf)")
         const val unsupported = "请选择有效的 TTF 或 OTF 字体文件。"
-        const val tooLarge = "字体文件超过 32 MB，请选择较小的文件。"
+        const val tooLarge = "字体文件超过 $MaxImportedFontMiB MB，请选择较小的文件。"
 
         fun displayLabel(name: String?): String = name.orEmpty()
             .replace(Regex("\\.(ttf|otf)$", RegexOption.IGNORE_CASE), "")

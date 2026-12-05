@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hydrogen.tieba.data.LocalStore
+import dev.hydrogen.tieba.data.appendUnique
 import dev.hydrogen.tieba.data.PostItem
 import dev.hydrogen.tieba.data.ThemeMode
 import dev.hydrogen.tieba.data.VisualStyle
@@ -97,9 +98,21 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun changeDecorativeBadges(value: Boolean) { store.showDecorativeBadges = value; showDecorativeBadges = value }
     fun changeFeedImageQuality(value: ImageQuality) { store.feedImageQuality = value; feedImageQuality = value }
     private fun saveFilters(value: ContentFilters) { store.contentFilters = value; contentFilters = value }
-    fun hideThread(thread: ThreadItem) {
-        saveFilters(contentFilters.copy(threads = (setOf(thread.id) + contentFilters.threads).take(1000).toSet()))
-        messages.tryEmit("已在本机隐藏这篇帖子，可在阅读设置中恢复")
+    fun hideThread(thread: ThreadItem) = hideThread(thread.id, thread.title)
+
+    fun hideThread(id: String, title: String) {
+        val before = contentFilters
+        val after = before.hideThread(id, title)
+        if (after == before) return
+        saveFilters(after)
+        if (after.threads != before.threads) messages.tryEmit("已在本机列表隐藏此帖，可在阅读设置中恢复")
+    }
+
+    fun restoreHiddenThread(id: String) {
+        val after = contentFilters.restoreThread(id)
+        if (after == contentFilters) return
+        saveFilters(after)
+        messages.tryEmit("已取消隐藏此帖")
     }
     fun blockAuthor(person: Person) {
         if (person.id.isBlank()) return
@@ -113,7 +126,12 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun unblockAuthor(id: String) = saveFilters(contentFilters.copy(users = contentFilters.users - id))
     fun unblockForum(name: String) = saveFilters(contentFilters.copy(forums = contentFilters.forums - name))
-    fun restoreHiddenThreads() = saveFilters(contentFilters.copy(threads = emptySet()))
+    fun restoreHiddenThreads() {
+        val count = contentFilters.threads.size
+        if (count == 0) return
+        saveFilters(contentFilters.restoreAllThreads())
+        messages.tryEmit("已取消隐藏 $count 篇帖子")
+    }
     private val api = TiebaApi(store.installationId)
     internal val chats = ChatController(store, api, viewModelScope)
     internal val publishingForums = PublishingForumController(viewModelScope,
@@ -395,7 +413,6 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (customTheme == null) store.customThemeId = null
         restoreFonts()
         loadStream(true)
-        loadDiscovery()
     }
 
     internal var pageNavigation by mutableStateOf(PageNavigation())
@@ -444,9 +461,10 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         streamJob = viewModelScope.launch {
             try {
                 val result = api.personalized(page)
-                val fresh = result.threads.any { item -> stream.threads.none { it.id == item.id } }
-                stream = FeedState(threads = (if (refresh) result.threads else stream.threads + result.threads).distinctBy { it.id },
-                    page = page, hasMore = result.hasMore && (refresh || fresh), error = if (refresh) null else stream.error)
+                val previous = stream.threads
+                val threads = (if (refresh) emptyList() else previous).appendUnique(result.threads, ThreadItem::id)
+                stream = FeedState(threads = threads,
+                    page = page, hasMore = result.hasMore && (refresh || threads !== previous), error = if (refresh) null else stream.error)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { stream = stream.copy(loading = false, loadingMore = false,
                     error = if (refresh) friendly(e) else stream.error,
@@ -469,12 +487,16 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         followingJob = viewModelScope.launch {
             try {
                 val result = api.following(page, if (refresh) "" else current.cursor)
-                val combined = (if (refresh) result.threads else current.threads + result.threads).distinctBy { it.id }
-                following = FeedState(threads = combined, page = page, hasMore = result.hasMore && (refresh || combined.size > current.threads.size), cursor = result.cursor, error = if (refresh) null else current.error)
+                val previous = following.threads
+                val combined = (if (refresh) emptyList() else previous).appendUnique(result.threads, ThreadItem::id)
+                following = FeedState(threads = combined, page = page, hasMore = result.hasMore && (refresh || combined !== previous), cursor = result.cursor, error = if (refresh) null else current.error)
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { expireIfNeeded(e); following = current.copy(loading = false, loadingMore = false,
+            } catch (e: Exception) {
+                expireIfNeeded(e)
+                following = following.copy(loading = false, loadingMore = false,
                     error = if (refresh) friendly(e) else current.error,
-                    appendError = if (refresh) current.appendError else friendly(e)) }
+                    appendError = if (refresh) current.appendError else friendly(e))
+            }
         }
     }
 
@@ -545,17 +567,18 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = api.forum(target, page, sort)
                 if (target != forum || sort != forumSort) return@launch
+                val previous = feed.threads
+                val threads = (if (refresh) emptyList() else previous).appendUnique(result.threads, ThreadItem::id)
                 feed = FeedState(
-                    threads = (if (refresh) result.threads else feed.threads + result.threads).distinctBy { it.id },
-                    page = page, hasMore = result.hasMore && (refresh || result.threads.any { incoming -> feed.threads.none { it.id == incoming.id } }),
+                    threads = threads,
+                    page = page, hasMore = result.hasMore && (refresh || threads !== previous),
                     members = if (refresh) result.members else feed.members,
                     forumId = if (refresh) result.forumId else feed.forumId,
                     followed = if (refresh) result.followed else feed.followed,
                     info = if (refresh) result.info else feed.info,
                     error = if (refresh) null else feed.error,
                 )
-                store.rememberForum(target)
-                recentForums = store.recentForums()
+                if (refresh) recentForums = store.rememberForum(target, recentForums)
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
                 if (target != forum || sort != forumSort) return@launch
@@ -572,7 +595,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         closeFloor()
         readingJob?.cancel()
         reading = ReadingState(id, summary)
-        summary?.let { store.rememberThread(it); history = store.history() }
+        summary?.let { history = store.rememberThread(it, history) }
         loadReplies(refresh = true)
     }
 
@@ -1326,6 +1349,16 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun FeedState.withThreadSummary(summary: ThreadItem): FeedState {
+        val index = threads.indexOfFirst { it.id == summary.id }
+        if (index < 0) return this
+        val previous = threads[index]
+        val updated = summary.copy(images = summary.images.ifEmpty { previous.images },
+            excerpt = summary.excerpt.ifBlank { previous.excerpt })
+        if (previous == updated) return this
+        return copy(threads = threads.toMutableList().apply { set(index, updated) })
+    }
+
     fun loadReplies(refresh: Boolean = false) {
         val current = reading ?: return
         if (!refresh && (current.loading || current.loadingMore || !current.hasMore)) return
@@ -1337,14 +1370,16 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = api.detail(current.id, page, current.onlyAuthor, sort = current.sort)
                 if (reading?.id != current.id) return@launch
-                val summary = if (page == 1) result.thread else reading?.summary ?: result.thread
-                fun updateSummary(item: ThreadItem) = if (item.id == summary.id) summary.copy(images = summary.images.ifEmpty { item.images }, excerpt = summary.excerpt.ifBlank { item.excerpt }) else item
-                stream = stream.copy(threads = stream.threads.map(::updateSummary))
-                feed = feed.copy(threads = feed.threads.map(::updateSummary))
-                if (page == 1) { store.rememberThread(summary); history = store.history() }
-                reading = ReadingState(current.id, summary,
-                    (if (refresh) result.posts else current.posts + result.posts).distinctBy { it.id }, result.page,
-                    result.hasMore && (refresh || result.posts.any { incoming -> current.posts.none { it.id == incoming.id } }), loading = false, onlyAuthor = current.onlyAuthor,
+                val latest = reading ?: return@launch
+                val summary = if (page == 1) result.thread else latest.summary ?: result.thread
+                if (page == 1 || latest.summary == null) {
+                    stream = stream.withThreadSummary(summary)
+                    feed = feed.withThreadSummary(summary)
+                }
+                if (page == 1) history = store.rememberThread(summary, history)
+                val posts = (if (refresh) emptyList() else latest.posts).appendUnique(result.posts, PostItem::id)
+                reading = ReadingState(current.id, summary, posts, result.page,
+                    result.hasMore && (refresh || posts !== latest.posts), loading = false, onlyAuthor = current.onlyAuthor,
                     positionRequest=current.positionRequest,targetPostId=current.targetPostId,
                     firstLoadedPage=if (refresh) 1 else current.firstLoadedPage, sort = current.sort, error = if (refresh) null else current.error)
                 enrichAuthor(summary)

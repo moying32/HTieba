@@ -14,12 +14,22 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 
 class LoginExpiredException : IOException("登录已失效，请重新登录百度账号")
 
 internal class TiebaHttpException(val status: Int) : IOException("贴吧暂时无法连接，请稍后重试（$status）")
+
+private const val TextResponseLimit = 8L * 1024 * 1024
+private const val BinaryResponseLimit = 4L * 1024 * 1024
+
+/** Counts decoded body bytes as well as checking the advertised length. */
+internal fun ResponseBody.checkSize(limit: Long, message: String): ResponseBody {
+    if (contentLength() > limit || source().request(limit + 1)) throw IOException(message)
+    return this
+}
 
 class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().toString()) {
     private val client = OkHttpClient.Builder()
@@ -188,61 +198,52 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
             .header("Accept", "application/json")
         if (!authenticated && session != null) builder.header("Cookie", session.cookies)
         else if (!authenticated && BaiduSession.hasLoginCookie()) builder.header("Cookie", BaiduSession.cookies())
-        val data = parseJson(execute(builder.post(body).build()))
-        if (path == "/c/s/login" && data.optString("error_code", "0") != "0") throw LoginExpiredException()
-        ensureSuccess(data)
-        return data
+        val response = execute(builder.post(body).build())
+        return withContext(Dispatchers.Default) {
+            val data = parseJson(response)
+            if (path == "/c/s/login" && data.optString("error_code", "0") != "0") throw LoginExpiredException()
+            ensureSuccess(data)
+            data
+        }
     }
 
     private fun ensureSuccess(data: JSONObject) = NativeProtocol.ensureSuccess(data)
 
-    internal suspend fun execute(request: Request): String = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, error: IOException) { if (continuation.isActive) continuation.resumeWithException(error) }
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    try {
-                        if (!response.isSuccessful) throw TiebaHttpException(response.code)
-                        val result = response.body?.string() ?: throw IOException("贴吧返回了空内容")
-                        if (continuation.isActive) continuation.resume(result)
-                    } catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
-                }
-            }
-        })
+    internal suspend fun execute(request: Request): String = executeResponse(request) { response ->
+        if (!response.isSuccessful) throw TiebaHttpException(response.code)
+        val body = response.body ?: throw IOException("贴吧返回了空内容")
+        body.checkSize(TextResponseLimit, "贴吧响应过大，请稍后重试").string()
     }
 
-    internal suspend fun executeBinary(request: Request): ByteArray = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, error: IOException) { if (continuation.isActive) continuation.resumeWithException(error) }
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    try {
-                        if (!response.isSuccessful) throw IOException("账号资料暂时无法连接（${response.code}）")
-                        val body = response.body ?: throw IOException("账号资料响应为空")
-                        val limit = 4 * 1024 * 1024
-                        if (body.contentLength() > limit) throw IOException("账号资料响应过大")
-                        val result = body.byteStream().use { input ->
-                            java.io.ByteArrayOutputStream().use { output ->
-                                val buffer = ByteArray(8192)
-                                while (true) {
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    if (output.size() + count > limit) throw IOException("账号资料响应过大")
-                                    output.write(buffer, 0, count)
-                                }
-                                output.toByteArray()
-                            }
-                        }
-                        if (continuation.isActive) continuation.resume(result)
-                    } catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
-                }
-            }
-        })
+    internal suspend fun executeBinary(request: Request): ByteArray = executeResponse(request) { response ->
+        if (!response.isSuccessful) throw IOException("账号资料暂时无法连接（${response.code}）")
+        val body = response.body ?: throw IOException("账号资料响应为空")
+        body.checkSize(BinaryResponseLimit, "账号资料响应过大").bytes()
     }
+
+    private suspend fun <T> executeResponse(request: Request, read: (Response) -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        response.use {
+                            if (!continuation.isActive) return
+                            read(it)
+                        }
+                    } catch (error: Exception) {
+                        continuation.resumeWithException(error)
+                        return
+                    }
+                    continuation.resume(result)
+                }
+            })
+        }
 
     internal fun parseJson(text: String): JSONObject = try { JSONObject(text) } catch (_: Exception) {
         throw IOException("贴吧返回了验证页面，请稍后重试或在原帖中查看")

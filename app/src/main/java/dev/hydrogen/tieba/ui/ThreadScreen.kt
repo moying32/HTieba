@@ -124,6 +124,13 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                         }
                         context.startActivity(Intent.createChooser(intent, "分享帖子"))
                     })
+                    if (reading.id.isNotBlank()) {
+                        val hidden = reading.id.trim() in model.contentFilters.threads
+                        BubbleMenuItem(text = { Text(if (hidden) "取消隐藏此帖" else "在本机列表隐藏此帖") }, onClick = {
+                            more = false
+                            if (hidden) model.restoreHiddenThread(reading.id) else model.hideThread(reading.id, title)
+                        })
+                    }
                     BubbleMenuItem(text = { Text(if (model.cloudSaved[reading.id] == true) "移出百度云收藏" else "收藏到百度账号") },
                         enabled = model.pending == null && reading.summary != null, onClick = {
                             more = false; reading.summary?.let { model.cloudSave(it, model.cloudSaved[it.id] == true) }

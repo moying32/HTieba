@@ -147,7 +147,12 @@ class LocalStore(context: Context) {
     fun clearHistory() { preferences.edit().remove("history").apply() }
 
     fun history(): List<ThreadItem> = readThreads("history")
-    fun rememberThread(thread: ThreadItem) { saveThreads("history", (listOf(thread) + history()).distinctBy { it.id }.take(100)) }
+    fun rememberThread(thread: ThreadItem, current: List<ThreadItem>): List<ThreadItem> {
+        if (current.firstOrNull() == thread && current.size <= 100) return current
+        val updated = (sequenceOf(thread) + current.asSequence()).distinctBy(ThreadItem::id).take(100).toList()
+        saveThreads("history", updated)
+        return updated
+    }
 
     fun draft(key: String): String = preferences.getString("draft:$key", "").orEmpty()
     fun draftUncertain(key: String): Boolean = preferences.getBoolean("draft_uncertain:$key", false)
@@ -206,19 +211,18 @@ class LocalStore(context: Context) {
         (0 until array.length()).map { array.getString(it) }
     }.getOrDefault(emptyList())
 
-    fun rememberForum(name: String) {
-        val forums = (listOf(name) + recentForums()).distinctBy { it.lowercase() }.take(12)
-        preferences.edit().putString("forums", JSONArray(forums).toString()).putString("last_forum", name).apply()
+    fun rememberForum(name: String, current: List<String>): List<String> {
+        val forums = (listOf(name) + current).distinctBy { it.lowercase() }.take(12)
+        if (forums != current || lastForum != name) {
+            preferences.edit().putString("forums", JSONArray(forums).toString()).putString("last_forum", name).apply()
+        }
+        return forums
     }
 
     fun bookmarks(): List<ThreadItem> = readThreads("bookmarks")
 
-    private fun readThreads(key: String): List<ThreadItem> = runCatching {
-        val array = JSONArray(preferences.getString(key, "[]"))
-        (0 until array.length()).map { index ->
-            ThreadStorage.decode(array.getJSONObject(index))
-        }
-    }.getOrDefault(emptyList())
+    private fun readThreads(key: String): List<ThreadItem> =
+        ThreadStorage.decodeList(preferences.getString(key, "[]").orEmpty())
 
     fun saveBookmarks(threads: List<ThreadItem>) {
         saveThreads("bookmarks", threads)

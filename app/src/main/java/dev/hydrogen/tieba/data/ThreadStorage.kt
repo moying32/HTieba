@@ -22,6 +22,17 @@ internal object ThreadStorage {
         .put("image_sources", JSONArray(item.imageSources.map { JSONObject().put("preview",it.preview).put("medium",it.medium).put("high",it.high).put("original",it.original) }))
         .put("poll", item.poll?.let { JSONObject().put("title", it.title).put("options", JSONArray(it.options)).put("total", it.total ?: JSONObject.NULL) } ?: JSONObject.NULL)
 
+    fun decodeList(raw: String): List<ThreadItem> {
+        val array = try { JSONArray(raw) } catch (_: org.json.JSONException) { return emptyList() }
+        return (0 until array.length()).asSequence()
+            .mapNotNull { array.optJSONObject(it) }
+            .filter { it.opt("id").let { id -> (id is String && id.isNotBlank()) || id is Number } }
+            .map(::decode)
+            .distinctBy(ThreadItem::id)
+            .take(1000)
+            .toList()
+    }
+
     fun decode(item: JSONObject): ThreadItem {
         val author = item.optJSONObject("author_details")
         val badges = author?.optJSONArray("badges")
@@ -41,7 +52,7 @@ internal object ThreadStorage {
             },
         )
         val images = item.optJSONArray("images")
-        return ThreadItem(item.getString("id"), item.getString("title"), item.optString("forum"),
+        return ThreadItem(item.optString("id"), CommunityParser.text(item, "title"), item.optString("forum"),
             author = person, excerpt = item.optString("excerpt"),
             images = (0 until (images?.length() ?: 0)).mapNotNull { IdentityParser.imageUrl(images?.optString(it).orEmpty()).takeIf(String::isNotBlank) },
             replies = item.optInt("replies"), likes = item.optInt("likes"), timestamp = item.optLong("timestamp"),

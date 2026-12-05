@@ -13,7 +13,9 @@ internal object CommunityParser {
     fun number(data: JSONObject?, vararg keys: String): Long? = keys.firstNotNullOfOrNull { key ->
         data?.takeUnless { it.isNull(key) }?.optString(key)?.toLongOrNull()?.takeIf { it >= 0 }
     }
-    fun clean(value: String) = value.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ")
+    private val htmlTag = Regex("<[^>]*>")
+
+    fun clean(value: String) = value.replace(htmlTag, "").replace("&nbsp;", " ")
         .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
     fun forumExists(data: JSONObject, page: Int): Boolean {
         if (page > 1) return true // Subsequent pages may contain only placeholder metadata.

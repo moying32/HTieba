@@ -17,6 +17,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -31,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -67,6 +71,7 @@ fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality,
     val scope = rememberCoroutineScope()
     val interfaceDensity = LocalDensity.current
     val zoomedPages = remember(gallery) { mutableStateMapOf<Int, Boolean>() }
+    var gestureNavigation by remember(gallery) { mutableStateOf(ImageGestureNavigation.Idle) }
     val flick = rememberFlickToDismissState(rotateOnDrag = false)
     val latestDismiss by rememberUpdatedState(onDismiss)
     val motion = LocalMotionEnabled.current
@@ -179,9 +184,25 @@ fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality,
             }) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - flick.offsetFraction }.background(Color.Black))
                 val dragging = flick.gestureState !is GestureState.Idle
-                FlickToDismiss(state = flick, enabled = zoomedPages[pager.settledPage] != true,
-                    modifier = Modifier.fillMaxSize()) {
-                    HorizontalPager(state = pager, userScrollEnabled = zoomedPages[pager.settledPage] != true,
+                val navigationEnabled = gestureNavigation.allowsNavigation(zoomedPages[pager.settledPage] == true)
+                FlickToDismiss(state = flick, enabled = navigationEnabled,
+                    modifier = Modifier.fillMaxSize().pointerInput(pager, zoomedPages) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            // Toggling Flick/Pager while a finger is down changes the parent input
+                            // chain, cancelling Telephoto just as the image crosses its zoom threshold.
+                            gestureNavigation = ImageGestureNavigation.onDown(zoomedPages[pager.settledPage] == true)
+                            try {
+                                // Observe only. Telephoto gets first refusal on movement in Main.
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                gestureNavigation = ImageGestureNavigation.Idle
+                            }
+                        }
+                    }) {
+                    HorizontalPager(state = pager, userScrollEnabled = navigationEnabled,
                         modifier = Modifier.fillMaxSize().then(if (LocalRichEffects.current) Modifier.captureGlassScene(scene) else Modifier), key = { it }) { page ->
                         val source = resolved.sources[page]
                         val original = page in originalPages

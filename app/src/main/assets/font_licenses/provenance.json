@@ -4,14 +4,26 @@
     "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
     "license_source": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt",
     "bytes": 17772300,
-    "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"
+    "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+    "bundled": {
+      "family": "HT Reading Sans",
+      "bytes": 5771056,
+      "sha256": "7b2dd19e380e687bc009b567b60d2b23a11caf1179a612ddcfcd7f71e00f012e",
+      "mapped_characters": 10727
+    }
   },
   {
     "name": "wenkai_lite",
     "source": "https://raw.githubusercontent.com/lxgw/LxgwWenKai-Lite/main/fonts/TTF/LXGWWenKaiLite-Regular.ttf",
     "license_source": "https://raw.githubusercontent.com/lxgw/LxgwWenKai-Lite/main/OFL.txt",
     "bytes": 13949472,
-    "sha256": "f799a538a3355877e597a0ae04050e897932c9ae7689eb9227c2953c5dd549ea"
+    "sha256": "f799a538a3355877e597a0ae04050e897932c9ae7689eb9227c2953c5dd549ea",
+    "bundled": {
+      "family": "HT Reading Kai",
+      "bytes": 5338752,
+      "sha256": "ca87273f589610d45dac85d1d20d2ad9cadb5593465080a85c01cf1e281ed2f3",
+      "mapped_characters": 11470
+    }
   },
   {
     "name": "zcool_xiaowei",
@@ -39,6 +51,12 @@
     "source": "User-supplied SourceHanSerifSC-VF.ttf (version 2.001; unchanged)",
     "license_source": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/2.001R/LICENSE.txt",
     "bytes": 59925144,
-    "sha256": "78b3620b612554d6811ede71614ea100e5af4cd7a4ca26c570704061f8b176a9"
+    "sha256": "78b3620b612554d6811ede71614ea100e5af4cd7a4ca26c570704061f8b176a9",
+    "bundled": {
+      "family": "HT Reading Serif",
+      "bytes": 15147720,
+      "sha256": "658d2234f84a0274ae9e30a5c6d4a2d04548582a6702dd47b766a5ad0a3df160",
+      "mapped_characters": 10729
+    }
   }
 ]
