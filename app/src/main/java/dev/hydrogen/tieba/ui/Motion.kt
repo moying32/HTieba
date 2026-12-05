@@ -2,10 +2,10 @@ package dev.hydrogen.tieba.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.unit.dp
+import dev.hydrogen.tieba.ui.theme.HydrogenTokens
 
 val LocalMotionEnabled = staticCompositionLocalOf { true }
-val LocalTouchTarget = staticCompositionLocalOf { 48.dp }
+val LocalTouchTarget = staticCompositionLocalOf { HydrogenTokens.minimumTarget }
 object HydrogenMotion {
     const val PageDuration=220
     const val TabDuration=200

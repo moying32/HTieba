@@ -47,6 +47,7 @@ internal fun AppTextField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         textStyle = MaterialTheme.typography.bodyLarge,
+        visualTransformation = scriptFontInputTransformation(),
         shape = MaterialTheme.shapes.small,
         colors = appTextFieldColors(),
     )
@@ -75,6 +76,7 @@ internal fun AppTextField(
         placeholder = placeholder,
         supportingText = supportingText,
         textStyle = MaterialTheme.typography.bodyLarge,
+        visualTransformation = scriptFontInputTransformation(),
         shape = MaterialTheme.shapes.small,
         colors = appTextFieldColors(),
     )

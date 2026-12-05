@@ -1,6 +1,5 @@
 package dev.hydrogen.tieba.ui
 
-import dev.hydrogen.tieba.ui.theme.currentDesign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
@@ -24,7 +23,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -39,9 +41,6 @@ import dev.hydrogen.tieba.data.IdentitySurface
 import dev.hydrogen.tieba.data.UserBadge
 import dev.hydrogen.tieba.data.VisualStyle
 import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
-import dev.hydrogen.tieba.ui.theme.LocalThemePack
-import dev.hydrogen.tieba.ui.theme.LocalAppFont
-import dev.hydrogen.tieba.data.AppFont
 import dev.hydrogen.tieba.data.galleryImages
 import dev.hydrogen.tieba.data.ImageGallery
 import dev.hydrogen.tieba.data.ImageSource
@@ -51,12 +50,12 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun PersonAvatar(person: Person, modifier: Modifier = Modifier) {
+fun PersonAvatar(person: Person, modifier: Modifier = Modifier, decorative: Boolean = false) {
     var state by remember(person.avatar) { mutableIntStateOf(if (person.avatar.isBlank()) 0 else 1) }
-    Box(modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).semantics {
+    Box(modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).then(if (decorative) Modifier.clearAndSetSemantics {} else Modifier.semantics {
         contentDescription = "${person.name}的头像"
         stateDescription = when (state) { 0 -> "未提供头像"; 1 -> "正在加载"; 2 -> "已加载"; else -> "加载失败，显示名字占位" }
-    }, contentAlignment = Alignment.Center) {
+    }), contentAlignment = Alignment.Center) {
         if (state != 2) Text(person.name.ifEmpty { "吧" }.let { String(Character.toChars(it.codePointAt(0))) },
             color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 12.sp)
         if (person.avatar.isNotBlank()) AsyncImage(person.avatar, null, modifier = Modifier.fillMaxSize(), imageLoader = LocalAppImageLoader.current, contentScale = ContentScale.Crop,
@@ -108,10 +107,11 @@ private fun BadgeImage(badge: UserBadge) {
 @Composable
 fun PostImage(url: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop,
     previewAvailable: Boolean = true,
+    accessibilityLabel: String? = null,
 ) {
     var state by remember(url) { mutableIntStateOf(0) }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).semantics {
-        contentDescription = if (previewAvailable) "帖子图片，点击放大" else "附件缩略图"
+        contentDescription = accessibilityLabel ?: if (previewAvailable) "帖子图片，点击放大" else "附件缩略图"
         stateDescription = when (state) {
             1 -> "已加载"
             2 -> if (previewAvailable) "加载失败，可打开大图重试" else "缩略图加载失败"
@@ -132,12 +132,10 @@ fun ThreadCard(thread: ThreadItem, saved: Boolean, onOpen: () -> Unit, onSave: (
     onRemove: (() -> Unit)? = null, cloudSaving: Boolean = false,
     onHide: (() -> Unit)? = null, onBlockAuthor: (() -> Unit)? = null, onBlockForum: (() -> Unit)? = null,
     excerptLines: Int = 2, mediaFraction: Float = 1f, compactHeader: Boolean = false) {
-    val pack=LocalThemePack.current
     val style = dev.hydrogen.tieba.ui.theme.LocalVisualStyle.current
     val editorial = style == dev.hydrogen.tieba.data.VisualStyle.Claude
     val pixel = style == dev.hydrogen.tieba.data.VisualStyle.Pixel
-    val shape = if (pixel) MaterialTheme.shapes.medium
-        else RoundedCornerShape((pack?.cornerRadius?.coerceAtLeast(24) ?: currentDesign.card).dp)
+    val shape = MaterialTheme.shapes.medium
     val context=androidx.compose.ui.platform.LocalContext.current
     val openVideo=LocalOpenVideo.current
     var menu by remember { mutableStateOf(false) }
@@ -300,8 +298,9 @@ fun PaginationFooter(loading: Boolean, error: String?, hasMore: Boolean, onNext:
     when {
         loading -> LoadingRow("正在加载更多")
         error != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
-            BubbleTextButton(onClick = onNext, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("重新加载") }
+            Text(error.ifBlank { "下一页未能加载，请重试。" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            BubbleTextButton(onClick = onNext, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("重试加载更多") }
         }
         hasMore -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             BubbleTextButton(onClick = onNext, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("加载更多") }

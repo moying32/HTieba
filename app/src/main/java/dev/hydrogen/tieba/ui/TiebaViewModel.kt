@@ -1,12 +1,15 @@
 package dev.hydrogen.tieba.ui
 
 import android.app.Application
+import android.graphics.Typeface
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.hydrogen.tieba.data.LocalStore
@@ -18,7 +21,6 @@ import dev.hydrogen.tieba.data.TiebaApi
 import dev.hydrogen.tieba.data.AccountState
 import dev.hydrogen.tieba.data.BaiduSession
 import dev.hydrogen.tieba.data.LoginExpiredException
-import dev.hydrogen.tieba.data.DiscoveryPage
 import dev.hydrogen.tieba.data.TiebaRejectedException
 import dev.hydrogen.tieba.data.*
 import java.io.IOException
@@ -41,7 +43,7 @@ data class FeedState(
     val loading: Boolean = false, val loadingMore: Boolean = false, val error: String? = null, val members: Long = 0,
     val forumId: String = "", val followed: Boolean = false,
     val info: ForumInfo? = null,
-    val cursor: String = "",
+    val cursor: String = "", val appendError: String? = null,
 )
 data class ReadingState(
     val id: String, val summary: ThreadItem? = null, val posts: List<PostItem> = emptyList(), val page: Int = 0,
@@ -49,7 +51,7 @@ data class ReadingState(
     val onlyAuthor: Boolean = false,
     val positionRequest: Long = 0, val targetPostId: String = "",
     val firstLoadedPage: Int = 1,
-    val sort: ReplySort = ReplySort.Ascending,
+    val sort: ReplySort = ReplySort.Ascending, val appendError: String? = null,
 )
 enum class HomeTab(val title: String) { Feed("刷帖"), Browse("逛吧"), Compose("发帖"), Messages("消息"), Profile("我的") }
 
@@ -74,9 +76,11 @@ data class PanelState(val key: Long, val kind: PanelKind, val uid: String = "", 
     val people: List<UserProfile> = emptyList(), val profile: UserProfile? = null, val forums: List<ForumItem> = emptyList(),
     val query: String = "", val searchKind: SearchKind = SearchKind.Thread, val results: SearchPage = SearchPage(),
     val noticeKind: NoticeKind = NoticeKind.Reply, val notices: List<Notice> = emptyList(), val cursor: String = "0",
-    val refreshing: Boolean = false, val appendFailed: Boolean = false)
+    val refreshing: Boolean = false, val appendFailed: Boolean = false, val searchAppendError: String? = null)
 private data class SurfaceReturn(val forScreen: String, val tab: HomeTab, val panel: PanelState?, val reading: ReadingState?,
     val forum: String, val forumOpen: Boolean, val feed: FeedState, val collection: String?, val sort: ForumSort, val nativeChat: String?)
+
+internal data class FontSettingsFeedback(val text: String, val isError: Boolean = false)
 
 class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     private val store = LocalStore(application)
@@ -116,8 +120,23 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         { query, page -> api.search(query, SearchKind.Forum, page) }, { uid -> api.followedForums(uid) })
     override fun onCleared() { updates.close(); publishingForums.close(); chats.close(); super.onCleared() }
     private val themeStore = ThemePackStore(File(application.filesDir,"themes"))
-    var appFont by mutableStateOf(store.appFont)
+    internal var scriptFontSettings by mutableStateOf(store.scriptFontSettings)
         private set
+    private val importedFontStore = ImportedFontStore(File(application.filesDir, "fonts"))
+    internal var importedFonts by mutableStateOf<List<ImportedFont>>(emptyList())
+        private set
+    private var importedFontFamilies by mutableStateOf<Map<String, FontFamily>>(emptyMap())
+    internal var fontsLoading by mutableStateOf(true)
+        private set
+    internal var fontBusy by mutableStateOf(false)
+        private set
+    internal var fontFeedback by mutableStateOf<FontSettingsFeedback?>(null)
+        private set
+    internal fun fontLabel(script: FontScript): String = when (val selection = scriptFontSettings[script]) {
+        is FontSelection.BuiltIn -> selection.font.label
+        is FontSelection.Imported -> importedFonts.firstOrNull { it.id == selection.id }?.name ?: AppFont.Theme.label
+    }
+    internal fun loadedImportedFont(id: String) = importedFontFamilies[id]
     var customThemes by mutableStateOf(themeStore.all())
         private set
     var customTheme by mutableStateOf(customThemes.firstOrNull { it.id == store.customThemeId })
@@ -307,12 +326,9 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     var forumOpen by mutableStateOf(false)
     var stream by mutableStateOf(FeedState())
         private set
-    var discovery by mutableStateOf(DiscoveryPage(emptyList(), emptyList()))
+    internal var discovery by mutableStateOf(DiscoveryUiState())
         private set
-    var discovering by mutableStateOf(false)
-        private set
-    var discoveryError by mutableStateOf<String?>(null)
-        private set
+    private val discoveryRequests = DiscoveryRequestGate()
     var forumSignState by mutableStateOf(ForumSignState())
         private set
     private var signStatusJob: Job? = null
@@ -375,7 +391,12 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    init { if (customTheme == null) store.customThemeId = null; loadStream(true); loadDiscovery() }
+    init {
+        if (customTheme == null) store.customThemeId = null
+        restoreFonts()
+        loadStream(true)
+        loadDiscovery()
+    }
 
     internal var pageNavigation by mutableStateOf(PageNavigation())
         private set
@@ -411,22 +432,25 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         panelJob?.cancel()
         settingsOpen = false; collection = null; forumOpen = false; panel = null; returns = emptyList()
         tab = value
-        if (value == HomeTab.Browse && discovery.followed.isEmpty() && !discovering) loadDiscovery()
+        if (value == HomeTab.Browse) requestDiscovery(manual = false)
     }
 
     fun loadStream(refresh: Boolean = false) {
         if (!refresh && (stream.loading || stream.loadingMore || !stream.hasMore)) return
         streamJob?.cancel()
         val page = if (refresh) 1 else stream.page + 1
-        stream = stream.copy(loading = refresh, loadingMore = !refresh, error = null)
+        stream = stream.copy(loading = refresh, loadingMore = !refresh, error = if (refresh) null else stream.error,
+            appendError = if (refresh) stream.appendError else null)
         streamJob = viewModelScope.launch {
             try {
                 val result = api.personalized(page)
                 val fresh = result.threads.any { item -> stream.threads.none { it.id == item.id } }
                 stream = FeedState(threads = (if (refresh) result.threads else stream.threads + result.threads).distinctBy { it.id },
-                    page = page, hasMore = result.hasMore && (refresh || fresh))
+                    page = page, hasMore = result.hasMore && (refresh || fresh), error = if (refresh) null else stream.error)
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { stream = stream.copy(loading = false, loadingMore = false, error = friendly(e)) }
+            } catch (e: Exception) { stream = stream.copy(loading = false, loadingMore = false,
+                    error = if (refresh) friendly(e) else stream.error,
+                    appendError = if (refresh) stream.appendError else friendly(e)) }
         }
     }
 
@@ -440,26 +464,47 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         followingJob?.cancel()
         val current = following
         val page = if (refresh) 1 else current.page + 1
-        following = current.copy(loading = refresh, loadingMore = !refresh, error = null)
+        following = current.copy(loading = refresh, loadingMore = !refresh, error = if (refresh) null else current.error,
+            appendError = if (refresh) current.appendError else null)
         followingJob = viewModelScope.launch {
             try {
                 val result = api.following(page, if (refresh) "" else current.cursor)
                 val combined = (if (refresh) result.threads else current.threads + result.threads).distinctBy { it.id }
-                following = FeedState(threads = combined, page = page, hasMore = result.hasMore && (refresh || combined.size > current.threads.size), cursor = result.cursor)
+                following = FeedState(threads = combined, page = page, hasMore = result.hasMore && (refresh || combined.size > current.threads.size), cursor = result.cursor, error = if (refresh) null else current.error)
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { expireIfNeeded(e); following = current.copy(loading = false, loadingMore = false, error = friendly(e)) }
+            } catch (e: Exception) { expireIfNeeded(e); following = current.copy(loading = false, loadingMore = false,
+                    error = if (refresh) friendly(e) else current.error,
+                    appendError = if (refresh) current.appendError else friendly(e)) }
         }
     }
 
-    fun loadDiscovery() {
-        if (discoveryJob?.isActive == true) return
-        discovering = true; discoveryError = null
+    fun loadDiscovery() = requestDiscovery(manual = true)
+
+    private fun requestDiscovery(manual: Boolean) {
+        val loading = discovery.start(manual) ?: return
+        val generation = discoveryRequests.next()
+        discovery = loading
         discoveryJob = viewModelScope.launch {
-            try { discovery = api.discovery()
-            } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { discoveryError = friendly(e)
-            } finally { discovering = false }
+            try {
+                val result = api.discovery()
+                if (discoveryRequests.accepts(generation)) discovery = loading.success(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (discoveryRequests.accepts(generation)) discovery = loading.failure(friendly(e))
+            }
         }
+    }
+
+    private fun resetDiscovery(state: DiscoveryUiState = DiscoveryUiState()) {
+        discoveryRequests.invalidate()
+        discoveryJob?.cancel()
+        discovery = state
+    }
+
+    private fun reloadDiscoveryForAccount() {
+        resetDiscovery()
+        loadDiscovery()
     }
 
     fun navigateInput(input: String) {
@@ -492,12 +537,14 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (!refresh && (feed.loading || feed.loadingMore || !feed.hasMore)) return
         feedJob?.cancel()
         val target = forum
+        val sort = forumSort
         val page = if (refresh) 1 else feed.page + 1
-        feed = feed.copy(loading = refresh, loadingMore = !refresh, error = null)
+        feed = feed.copy(loading = refresh, loadingMore = !refresh, error = if (refresh) null else feed.error,
+            appendError = if (refresh) feed.appendError else null)
         feedJob = viewModelScope.launch {
             try {
-                val result = api.forum(target, page, forumSort)
-                if (target != forum) return@launch
+                val result = api.forum(target, page, sort)
+                if (target != forum || sort != forumSort) return@launch
                 feed = FeedState(
                     threads = (if (refresh) result.threads else feed.threads + result.threads).distinctBy { it.id },
                     page = page, hasMore = result.hasMore && (refresh || result.threads.any { incoming -> feed.threads.none { it.id == incoming.id } }),
@@ -505,12 +552,16 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     forumId = if (refresh) result.forumId else feed.forumId,
                     followed = if (refresh) result.followed else feed.followed,
                     info = if (refresh) result.info else feed.info,
+                    error = if (refresh) null else feed.error,
                 )
                 store.rememberForum(target)
                 recentForums = store.recentForums()
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
-                feed = feed.copy(loading = false, loadingMore = false, error = friendly(error))
+                if (target != forum || sort != forumSort) return@launch
+                feed = feed.copy(loading = false, loadingMore = false,
+                    error = if (refresh) friendly(error) else feed.error,
+                    appendError = if (refresh) feed.appendError else friendly(error))
             }
         }
     }
@@ -612,18 +663,46 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     private fun restoreSurface(destination: String): Boolean {
         val previous = returns.lastOrNull()?.takeIf { it.forScreen == destination } ?: return false
         returns = returns.dropLast(1)
-        tab = previous.tab; panel = previous.panel; reading = previous.reading
-        forum = previous.forum; forumOpen = previous.forumOpen; feed = previous.feed; collection = previous.collection
+        val retainedPanel = panel?.takeIf { it.key == previous.panel?.key }
+        tab = previous.tab; panel = retainedPanel ?: previous.panel; reading = previous.reading
+        // The forum request can continue behind a thread; keep its current result instead of restoring a stale spinner.
+        val preserveForumLoad = destination != "forum" && previous.forumOpen && forumOpen &&
+            forum == previous.forum && forumSort == previous.sort
+        val savedFeed = previous.feed
+        forum = previous.forum; forumOpen = previous.forumOpen; collection = previous.collection
+        if (!preserveForumLoad) feed = savedFeed.copy(loading = false, loadingMore = false)
         forumSort = previous.sort
         chats.restoreSelection(previous.nativeChat)
-        if (reading?.loading == true || reading?.loadingMore == true) loadReplies(true)
-        if (panel?.loading == true) loadPanel(true)
+        when {
+            reading?.loading == true -> loadReplies(true)
+            reading?.loadingMore == true -> reading = reading?.copy(loadingMore = false)
+        }
+        if (!preserveForumLoad && forumOpen && savedFeed.loading) loadForum(true)
+        if (retainedPanel == null && panel?.loading == true) {
+            panel?.let { saved ->
+                panel = saved.copy(loading = false)
+                loadPanel(refresh = saved.refreshing || saved.page == 0)
+            }
+        }
         return true
     }
 
     fun closeForum() = navigate(PageAction.Back) { feedJob?.cancel(); forumInfoOpen = false; if (!restoreSurface("forum")) forumOpen = false }
-    fun changeForumSort(value: ForumSort) { if (forumSort != value) { forumSort = value; loadForum(true) } }
-    fun toggleOnlyAuthor() { reading = reading?.copy(onlyAuthor = reading?.onlyAuthor != true); loadReplies(true) }
+    fun changeForumSort(value: ForumSort) {
+        if (forumSort == value) return
+        forumSort = value
+        feed = feed.copy(threads = emptyList(), page = 0, hasMore = true, error = null, appendError = null)
+        loadForum(true)
+    }
+
+    fun toggleOnlyAuthor() {
+        val current = reading ?: return
+        closeFloor()
+        reading = current.copy(onlyAuthor = !current.onlyAuthor, posts = emptyList(), page = 0, hasMore = true,
+            error = null, appendError = null, firstLoadedPage = 1,
+            targetPostId = "", positionRequest = current.positionRequest + 1)
+        loadReplies(true)
+    }
 
     fun changeReplySort(value: ReplySort) {
         val current = reading ?: return
@@ -631,7 +710,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         closeFloor()
         readingJob?.cancel()
         reading = current.copy(sort = value, posts = emptyList(), page = 0, hasMore = true,
-            loading = false, loadingMore = false, error = null, firstLoadedPage = 1,
+            loading = false, loadingMore = false, error = null, appendError = null, firstLoadedPage = 1,
             targetPostId = "", positionRequest = current.positionRequest + 1)
         loadReplies(true)
     }
@@ -675,7 +754,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 if (reading?.id == current.id) reading = current.copy(summary = result.thread, posts = result.posts,
                     page = result.page, hasMore = result.hasMore, loading = false, loadingMore = false,
                     onlyAuthor = if (postId.isBlank()) current.onlyAuthor else false, firstLoadedPage = result.page,
-                    positionRequest = current.positionRequest + 1, targetPostId = anchor, sort = sort)
+                    positionRequest = current.positionRequest + 1, targetPostId = anchor, sort = sort, error = null, appendError = null)
                 if (postId.isNotBlank() && anchor.isBlank()) messages.tryEmit("已打开原帖，暂时无法定位到目标回复")
                 if (reading?.id == current.id && parent != null && parent.id != postId) {
                     if (confirmed != null) {
@@ -692,7 +771,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun loadEarlierReplies() {
         val current = reading ?: return
         if (current.firstLoadedPage <= 1 || current.loading || current.loadingMore) return
-        reading = current.copy(loadingMore = true, error = null)
+        reading = current.copy(loadingMore = true)
         readingJob = viewModelScope.launch {
             try {
                 val result = api.detail(current.id, current.firstLoadedPage - 1, current.onlyAuthor, sort = current.sort)
@@ -700,7 +779,10 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     posts = (current.posts.filter { it.floor == 1 } + result.posts + current.posts).distinctBy { it.id },
                     firstLoadedPage = result.page, loadingMore = false)
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { if (reading?.id == current.id) reading = current.copy(loadingMore = false, error = friendly(e)) }
+            } catch (e: Exception) { if (reading?.id == current.id) {
+                reading = current.copy(loadingMore = false)
+                messages.tryEmit("此前楼层未加载，可在原处重试。${friendly(e)}")
+            } }
         }
     }
 
@@ -722,23 +804,25 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun submitSearch(query: String, kind: SearchKind = panel?.searchKind ?: SearchKind.Thread) {
         val q = query.trim().take(100)
         if (q.isBlank()) return
-        if (q.contains("tieba.baidu.com/p/") || (q.length in 6..20 && q.all(Char::isDigit))) { navigateInput(q); return }
+        searchThreadTarget(q, kind)?.let { openThread(it); return }
+        val next = panel?.forSearch(q, kind) ?: return
         store.rememberSearch(q); searchHistory = store.searchHistory()
-        panel = panel?.copy(query = q, searchKind = kind, results = SearchPage(), page = 0, hasMore = true)
+        panel = next
         loadPanel(true)
     }
     fun clearSearchHistory() { store.clearSearchHistory(); searchHistory = emptyList() }
-    fun resetSearch() { panelJob?.cancel(); panel=panel?.copy(query="",results=SearchPage(),loading=false,refreshing=false,error=null,page=0,hasMore=false) }
+    fun resetSearch() { panelJob?.cancel(); panel=panel?.copy(query="",results=SearchPage(),loading=false,refreshing=false,error=null,searchAppendError=null,appendFailed=false,page=0,hasMore=false) }
 
     fun loadPanel(refresh: Boolean = false) {
         val current = panel ?: return
         if (!refresh && (current.loading || !current.hasMore)) return
         panelJob?.cancel()
         val page = if (refresh) 1 else current.page + 1
-        panel = current.copy(loading = true, refreshing = refresh, error = null, appendFailed = false)
+        val started = current.beginPanelLoad(refresh)
+        panel = started
         panelJob = viewModelScope.launch {
             try {
-                var result = current.copy(loading = false, refreshing = false, error = null, page = page, appendFailed = false)
+                var result = started.copy(loading = false, refreshing = false, page = page, searchAppendError = null)
                 when (current.kind) {
                     PanelKind.Publish -> Unit
                     PanelKind.Threads, PanelKind.Comments, PanelKind.Cloud, PanelKind.User -> {
@@ -773,9 +857,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     PanelKind.Search -> {
                         if (current.query.isNotBlank()) {
                             val data = api.search(current.query, current.searchKind, page)
-                            val old = if (refresh) SearchPage() else current.results
-                            result = result.copy(results = data.copy(threads = (old.threads + data.threads).distinctBy { it.id },
-                                forums = (old.forums + data.forums).distinctBy { it.id }, users = (old.users + data.users).distinctBy { it.person.id }), hasMore = data.hasMore)
+                            val merged = current.results.withNext(data, refresh)
+                            result = result.copy(results = merged, hasMore = merged.hasMore)
                         }
                     }
                     PanelKind.Notices -> {
@@ -784,11 +867,13 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                         result = result.copy(notices = combined, hasMore = data.hasMore && (refresh || combined.size > current.notices.size), cursor = data.cursor)
                     }
                 }
-                if (panel?.key == current.key) panel = result
+                if (isActive && panel?.key == current.key) panel = result
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
-                expireIfNeeded(e)
-                if (panel?.key == current.key) panel = panel?.copy(loading = false, refreshing = false, error = friendly(e), appendFailed = !refresh)
+                if (isActive && panel?.key == current.key) {
+                    expireIfNeeded(e)
+                    panel = panel?.failedPanelLoad(refresh, friendly(e))
+                }
             }
         }
     }
@@ -1084,7 +1169,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPublishing() = navigate(PageAction.Open) {
-        if (publishing?.sending == true) return@navigate
+        if (publishing?.sending == true || (panel?.kind == PanelKind.Publish && reading == null)) return@navigate
         val owner = account.uid.ifBlank { "guest" }
         if (publishing?.owner != owner) publishing = PublishingDraft.decode(owner, store.draft("publish:$owner"), forum)
         if (panel != null || reading != null) rememberSurface("panel")
@@ -1121,7 +1206,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         val draft = publishing ?: return
         if (draft.sending || draft.uncertain || pending != null || !requireAccount()) return
         if (draft.owner != account.uid) { publishing = draft.copy(error = "账号已变化，请保存关闭后重新打开编辑器"); return }
-        if (draft.forum.isBlank() || draft.title.isBlank() || (draft.text.isBlank() && draft.images.isEmpty())) return
+        if (draft.missingPublishInput() != null) return
         pending = "publish"; publishing = draft.copy(sending = true, progress = "确认发布吧…", error = null)
         val generation = ++submissionGeneration
         submissionJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1246,7 +1331,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (!refresh && (current.loading || current.loadingMore || !current.hasMore)) return
         readingJob?.cancel()
         val page = if (refresh) 1 else current.page + 1
-        reading = current.copy(loading = refresh, loadingMore = !refresh, error = null)
+        reading = current.copy(loading = refresh, loadingMore = !refresh, error = if (refresh) null else current.error,
+            appendError = if (refresh) current.appendError else null)
         readingJob = viewModelScope.launch {
             try {
                 val result = api.detail(current.id, page, current.onlyAuthor, sort = current.sort)
@@ -1260,11 +1346,13 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     (if (refresh) result.posts else current.posts + result.posts).distinctBy { it.id }, result.page,
                     result.hasMore && (refresh || result.posts.any { incoming -> current.posts.none { it.id == incoming.id } }), loading = false, onlyAuthor = current.onlyAuthor,
                     positionRequest=current.positionRequest,targetPostId=current.targetPostId,
-                    firstLoadedPage=if (refresh) 1 else current.firstLoadedPage, sort = current.sort)
+                    firstLoadedPage=if (refresh) 1 else current.firstLoadedPage, sort = current.sort, error = if (refresh) null else current.error)
                 enrichAuthor(summary)
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
-                if (reading?.id == current.id) reading = reading?.copy(loading = false, loadingMore = false, error = friendly(error))
+                if (reading?.id == current.id) reading = reading?.copy(loading = false, loadingMore = false,
+                    error = if (refresh) friendly(error) else current.error,
+                    appendError = if (refresh) current.appendError else friendly(error))
             }
         }
     }
@@ -1299,7 +1387,110 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         visualStyle = value
         accentColor = store.accentColor
     }
-    fun changeFont(value: AppFont) { store.appFont = value; appFont = value }
+    internal fun changeFont(script: FontScript, value: AppFont) {
+        if (fontsLoading || fontBusy) return
+        saveFontSettings(scriptFontSettings.change(script, FontSelection.BuiltIn(value)))
+        fontFeedback = null
+    }
+
+    private fun saveFontSettings(settings: ScriptFontSettings) {
+        store.scriptFontSettings = settings
+        scriptFontSettings = settings
+        val selectedIds = FontScript.entries.mapNotNull { (settings[it] as? FontSelection.Imported)?.id }
+        importedFontFamilies = importedFontFamilies.filterKeys { it in selectedIds }
+    }
+
+    private fun restoreFonts() {
+        val previous = scriptFontSettings
+        val selectedIds = FontScript.entries.mapNotNull { (previous[it] as? FontSelection.Imported)?.id }.toSet()
+        viewModelScope.launch {
+            try {
+                val (fonts, loaded) = withContext(Dispatchers.IO) {
+                    val list = importedFontStore.all()
+                    list to list.filter { it.id in selectedIds }.mapNotNull { entry ->
+                        readFontFamily(entry.file)?.let { entry.id to it }
+                    }.toMap()
+                }
+                importedFonts = fonts
+                importedFontFamilies = loaded
+                val restored = previous.resetImportedIf { it !in loaded }
+                if (restored != previous) {
+                    saveFontSettings(restored)
+                    fontFeedback = FontSettingsFeedback("部分字体无法加载，对应语言已恢复为跟随主题。", true)
+                }
+            } finally {
+                fontsLoading = false
+            }
+        }
+    }
+
+    internal fun importFont(uri: Uri) = changeImportedFonts("无法读取或保存这个字体，请重新选择文件。") {
+        val imported = withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val name = try {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                }
+            } catch (_: RuntimeException) {
+                null // Some document providers only expose a stream.
+            }
+            resolver.openInputStream(uri)?.use { input ->
+                importedFontStore.import(name, input) { readFontFamily(it) != null }
+            } ?: throw IOException("无法读取字体文件")
+        }
+        importedFonts = (importedFonts + imported).sortedWith(compareBy({ it.name }, { it.id }))
+        fontFeedback = FontSettingsFeedback("已添加 ${imported.name}，点选后应用。")
+    }
+
+    internal suspend fun previewFont(font: ImportedFont): FontFamily? = withContext(Dispatchers.IO) { readFontFamily(font.file) }
+
+    internal fun chooseImportedFont(script: FontScript, font: ImportedFont) =
+        changeImportedFonts("无法应用这个字体，请尝试重新添加。") {
+            val choice = FontSelection.Imported(font.id)
+            if (scriptFontSettings[script] == choice) return@changeImportedFonts
+            val family = loadedImportedFont(font.id) ?: previewFont(font) ?: throw IOException("无法加载字体")
+            importedFontFamilies = importedFontFamilies + (font.id to family)
+            saveFontSettings(scriptFontSettings.change(script, choice))
+        }
+
+    internal fun removeImportedFont(font: ImportedFont) = changeImportedFonts("无法移除这个字体，请重试。") {
+        withContext(Dispatchers.IO) { importedFontStore.remove(font.id) }
+        val reset = FontScript.entries.filter { scriptFontSettings[it] == FontSelection.Imported(font.id) }
+        if (reset.isNotEmpty()) {
+            saveFontSettings(scriptFontSettings.resetImportedIf { it == font.id })
+            val changed = reset.joinToString("、") { it.label }
+            fontFeedback = FontSettingsFeedback("已移除字体，${changed}字体已恢复为跟随主题。")
+        } else {
+            fontFeedback = FontSettingsFeedback("已移除 ${font.name}。")
+        }
+        importedFonts = importedFonts.filterNot { it.id == font.id }
+    }
+
+    private fun changeImportedFonts(failure: String, action: suspend () -> Unit) {
+        if (fontsLoading || fontBusy) return
+        fontBusy = true
+        fontFeedback = null
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: FontImportException) {
+                fontFeedback = FontSettingsFeedback(ex.message ?: failure, true)
+            } catch (_: Exception) {
+                fontFeedback = FontSettingsFeedback(failure, true)
+            } finally {
+                fontBusy = false
+            }
+        }
+    }
+
+    private fun readFontFamily(file: File): FontFamily? = try {
+        Typeface.Builder(file).build()?.let { FontFamily(it) }
+    } catch (_: RuntimeException) {
+        null
+    }
     fun chooseCustomTheme(pack: ThemePack) {
         customTheme = pack; store.customThemeId = pack.id; accentColor = store.customAccent(pack)
     }
@@ -1410,14 +1601,19 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     followingJob?.cancel(); following = FeedState()
                     panelJob?.cancel(); panel = null; returns = emptyList()
                     streamJob?.cancel(); stream = FeedState(); loadStream(true)
-                    discoveryJob?.cancel(); discovery = DiscoveryPage(emptyList(), emptyList()); loadDiscovery()
+                    if (result.loggedIn && followingSelected) loadFollowing(true)
+                    reloadDiscoveryForAccount()
                     if (forumOpen) loadForum(true)
                     if (reading != null) loadReplies(true)
                 }
                 prefetchSignStatuses()
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
-                account = AccountState(error = friendly(error))
+                // The identity is unverified. Do not keep another account's cached forums
+                // visible or let an older read repopulate them after this reset.
+                val message = friendly(error)
+                account = AccountState(error = message)
+                resetDiscovery(DiscoveryUiState(error = message))
             }
         }
     }
@@ -1434,7 +1630,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
             followingJob?.cancel(); following = FeedState()
             panelJob?.cancel(); panel = null; returns = emptyList()
             streamJob?.cancel(); stream = FeedState(); loadStream(true)
-            discoveryJob?.cancel(); discovery = DiscoveryPage(emptyList(), emptyList()); loadDiscovery()
+            reloadDiscoveryForAccount()
             loadForum(true)
             closeFloor()
             if (reading != null) loadReplies(true)
@@ -1499,12 +1695,17 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         val target = forum
         val fid = feed.forumId
         val undo = feed.followed
+        val owner = account.uid
         if (fid.isBlank()) { messages.tryEmit("请等待吧信息加载完成"); return }
         pending = "follow:$fid"
         interactionJob = viewModelScope.launch {
             try {
                 api.followForum(fid, target, undo)
+                if (!account.loggedIn || account.uid != owner) return@launch
                 if (forum == target) feed = feed.copy(followed = !undo)
+                // Preserve this account's recommendations if the confirming refresh is offline.
+                resetDiscovery(discovery.afterFollow(fid, target, followed = !undo))
+                loadDiscovery()
                 messages.tryEmit(if (undo) "已取消关注${target}吧" else "已关注${target}吧")
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) { expireIfNeeded(error); messages.tryEmit(friendly(error))
@@ -1689,7 +1890,11 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun login() { webUrl = "https://wappass.baidu.com/passport/?login&tpl=tb&u=https%3A%2F%2Ftieba.baidu.com%2F" }
 
     private fun expireIfNeeded(error: Exception) {
-        if (error is LoginExpiredException || error.cause is LoginExpiredException) account = AccountState(error = error.message)
+        if (error is LoginExpiredException || error.cause is LoginExpiredException) {
+            val message = error.message ?: "登录已失效，请重新登录"
+            account = AccountState(error = message)
+            resetDiscovery(DiscoveryUiState(error = message))
+        }
     }
 
     private fun friendly(error: Exception): String = when (error) {

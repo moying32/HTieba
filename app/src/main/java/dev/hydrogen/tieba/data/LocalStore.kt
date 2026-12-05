@@ -6,6 +6,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val DEFAULT_INTERFACE_SCALE = .75f
+
 class LocalStore(context: Context) {
     private val preferences = context.getSharedPreferences("reading", Context.MODE_PRIVATE)
     var contentFilters: ContentFilters
@@ -82,9 +84,15 @@ class LocalStore(context: Context) {
             }
             preferences.edit().putString(customId?.let { "theme_accent:$it" } ?: visualStyle.accentPreferenceKey, value).apply()
         }
-    var appFont: AppFont
-        get() = AppFont.fromStored(preferences.getString("app_font",null))
-        set(value) { preferences.edit().putString("app_font",value.name).apply() }
+    internal var scriptFontSettings: ScriptFontSettings
+        get() = ScriptFontSettings.restore(preferences.getString("app_font", null),
+            preferences.getString("app_font_chinese", null), preferences.getString("app_font_latin", null))
+        set(value) {
+            preferences.edit()
+                .putString("app_font_chinese", value.chinese.encode())
+                .putString("app_font_latin", value.latin.encode())
+                .apply()
+        }
     var customThemeId: String?
         get() = preferences.getString("custom_theme",null)
         set(value) { preferences.edit().apply { if (value == null) remove("custom_theme") else putString("custom_theme",value) }.apply() }
@@ -117,8 +125,12 @@ class LocalStore(context: Context) {
         get() = ImageQuality.entries.firstOrNull { it.name == preferences.getString("image_quality",null) } ?: ImageQuality.High
         set(value) { preferences.edit().putString("image_quality",value.name).apply() }
     var interfaceScale: Float
-        get() = preferences.getFloat("interface_scale", 1f).takeIf { it.isFinite() }?.coerceIn(.5f, 1.5f) ?: 1f
-        set(value) { preferences.edit().putFloat("interface_scale", value.takeIf { it.isFinite() }?.coerceIn(.5f, 1.5f) ?: 1f).apply() }
+        get() = preferences.getFloat("interface_scale", DEFAULT_INTERFACE_SCALE)
+            .takeIf { it.isFinite() }?.coerceIn(.5f, 1.5f) ?: DEFAULT_INTERFACE_SCALE
+        set(value) {
+            val scale = value.takeIf { it.isFinite() }?.coerceIn(.5f, 1.5f) ?: DEFAULT_INTERFACE_SCALE
+            preferences.edit().putFloat("interface_scale", scale).apply()
+        }
     fun profileCover(uid: String): String = preferences.getString("profile_cover:$uid", "").orEmpty()
     fun setProfileCover(uid: String, value: String) { preferences.edit().putString("profile_cover:$uid", value).apply() }
     fun searchHistory(): List<String> = runCatching {

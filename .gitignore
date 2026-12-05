@@ -12,15 +12,17 @@ apks/
 .idea/
 *.iml
 
-# 本机缓存与账号、签名文件
-**/.kotlin/
-**/.idea/
+# 本机配置、开发记录和发布产物
 .env
 .env.*
-!.env.example
 *.p12
 *.pfx
-# 本地素材、工作记录及导出副本
-/media/
+**/.kotlin/
+**/__pycache__/
+/AGENT.md
+/AGENTS.md
+/.agents/
+/.codex/
 /work/
+/media/
 /github-upload/

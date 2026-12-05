@@ -1,17 +1,39 @@
 package dev.hydrogen.tieba.ui
 
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/** A soft keyboard is a layer of the active editor, not a page transition. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun editorBackAction(active: Boolean, onLeave: () -> Unit): () -> Unit {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.isImeVisible
+    val onBack: () -> Unit = {
+        if (active) {
+            if (imeVisible) keyboard?.hide() else onLeave()
+        }
+    }
+    // Registered below the root predictive handler. Once the IME is gone, the
+    // root owns system Back again, including the interactive page preview.
+    BackHandler(enabled = active && imeVisible, onBack = onBack)
+    return onBack
+}
 
 internal class BackPreview(private val fraction: () -> Float, private val source: () -> Any?, private val fromLeft: () -> Boolean, private val distance: Float) {
     fun layer(route: Any?): Modifier = Modifier.graphicsLayer {

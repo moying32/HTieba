@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.hydrogen.tieba.data.ContentFilters
 import dev.hydrogen.tieba.data.ForumItem
 import dev.hydrogen.tieba.data.Person
 import dev.hydrogen.tieba.data.ThreadItem
@@ -55,11 +58,19 @@ fun ScreenHeading(title: String, onBack: (() -> Unit)? = null, actions: @Composa
     }
 }
 
+internal fun shouldOfferNextPage(lastVisible: Int, total: Int): Boolean =
+    lastVisible in 0 until total && lastVisible >= total - 3
+
 @Composable
 private fun AutoPage(scroll: LazyListState, feed: FeedState, next: () -> Unit) {
-    LaunchedEffect(scroll, feed.page, feed.error, feed.loading, feed.loadingMore) {
-        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.distinctUntilChanged().collect {
-            if (feed.threads.isNotEmpty() && !feed.loading && !feed.loadingMore && feed.error == null && it >= scroll.layoutInfo.totalItemsCount - 3) next()
+    val loadNext by rememberUpdatedState(next)
+    LaunchedEffect(scroll, feed.page, feed.appendError, feed.loading, feed.loadingMore, feed.hasMore) {
+        snapshotFlow {
+            val layout = scroll.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            shouldOfferNextPage(last, layout.totalItemsCount)
+        }.distinctUntilChanged().collect { nearEnd ->
+            if (nearEnd && feed.threads.isNotEmpty() && !feed.loading && !feed.loadingMore && feed.hasMore && feed.appendError == null) loadNext()
         }
     }
 }
@@ -79,7 +90,14 @@ fun FeedThread(model: TiebaViewModel, thread: ThreadItem, onImage: (dev.hydrogen
 }
 
 @Composable
-fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, autoHideHeader: Boolean = true) {
+private fun rememberVisibleThreads(threads: List<ThreadItem>, filters: ContentFilters): List<ThreadItem> =
+    remember(threads, filters) {
+        if (filters.threads.isEmpty() && filters.forums.isEmpty() && filters.users.isEmpty()) threads
+        else threads.filterNot(filters::hides)
+    }
+
+@Composable
+fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, bottomPadding: PaddingValues, autoHideHeader: Boolean = true) {
     val following = model.followingSelected
     val feed = if (following) model.following else model.stream
     val load: (Boolean) -> Unit = { refresh -> if (following) model.loadFollowing(refresh) else model.loadStream(refresh) }
@@ -90,10 +108,12 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
             BubbleIconButton(onClick = onSearch, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Search, "搜索吧名或帖子链接", Modifier.size(28.dp)) }
             BubbleIconButton(onClick = { load(true) }, enabled = !feed.loading, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Refresh, if (following) "刷新关注动态" else "刷新推荐", Modifier.size(28.dp)) }
         })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             listOf("推荐", "关注").forEachIndexed { index, label ->
                 val active = following == (index == 1)
-                Column(Modifier.padding(horizontal = 3.dp, vertical = 3.dp).widthIn(min = 74.dp).bubbleBackground(selected = active).clickable { model.selectFeed(index == 1) }.padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.padding(horizontal = 3.dp, vertical = 3.dp).widthIn(min = 74.dp).heightIn(min = LocalTouchTarget.current)
+                    .bubbleBackground(selected = active).selectable(selected = active, role = Role.Tab) { model.selectFeed(index == 1) }
+                    .padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 13.dp))
                     Box(Modifier.size(22.dp, 3.dp).clip(CircleShape).background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent))
@@ -112,20 +132,26 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
             val scroll=pane.scroll
             val following=pane.following
             val load: (Boolean) -> Unit = { refresh -> if(following) model.loadFollowing(refresh) else model.loadStream(refresh) }
-            val visible = feed.threads.filterNot(model.contentFilters::hides)
+            val visible = rememberVisibleThreads(feed.threads, model.contentFilters)
             val videoQueue = remember(visible) {
                 visible.filter { it.video.isNotBlank() || it.videoCover.isNotBlank() }
                     .map { VideoSource(it.video, it.videoCover, it.title, it.id, it.forum) }
             }
             if (visible.isNotEmpty()) AutoPage(scroll, feed) { load(false) }
             RefreshableList(feed.loading, { load(true) }, hasContent = feed.threads.isNotEmpty()) {
-            LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 132.dp)) {
-                if (feed.error != null && feed.threads.isNotEmpty()) item { RefreshFailure(feed.error) { load(true) } }
+            LazyColumn(state = scroll, contentPadding = tabContentPadding(bottomPadding)) {
+                if (feed.error != null && feed.threads.isNotEmpty()) item(key = "refresh-error") { RefreshFailure(feed.error) { load(true) } }
                 if (feed.loading && feed.threads.isEmpty()) item { LoadingRow(if (following) "正在加载关注动态" else "正在加载贴吧推荐") }
                 if (!feed.loading && feed.threads.isEmpty()) item {
-                    EmptyState(if (feed.error == null) { if (following) "暂时没有关注动态" else "暂时没有推荐内容" } else { if (following) "关注动态暂时无法加载" else "推荐暂时无法加载" },
-                        feed.error ?: "百度贴吧接口本次未返回帖子。可以刷新，或去逛吧看看。", action = "刷新", onAction = { load(true) })
-                    BubbleTextButton(onClick = { model.navigateTab(HomeTab.Browse) }, modifier = Modifier.fillMaxWidth().heightIn(min = LocalTouchTarget.current)) { Text("去逛吧") }
+                    if (following && !model.account.loggedIn) {
+                        if (model.account.loading) LoadingRow("正在确认账号状态")
+                        else EmptyState("登录后查看关注动态", "用百度贴吧账号登录，查看你关注的人发布的内容。",
+                            action = "登录", onAction = model::login)
+                    } else EmptyState(if (feed.error == null) { if (following) "暂时没有关注动态" else "暂时没有推荐内容" } else { if (following) "关注动态暂时无法加载" else "推荐暂时无法加载" },
+                        feed.error ?: if (following) "关注感兴趣的人，就有机会在这里看到动态。" else "可以到逛吧找感兴趣的内容。",
+                        action = if (feed.error != null) "重试" else "去逛吧", onAction = {
+                            if (feed.error != null) load(true) else model.navigateTab(HomeTab.Browse)
+                        })
                 }
                 if (visible.isEmpty() && feed.threads.isNotEmpty()) item {
                     EmptyState("当前内容已被本机过滤", "可以加载下一页，或到设置 → 阅读与媒体 → 本机内容过滤管理。")
@@ -135,7 +161,7 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
                         FeedThread(model, it, onImage, filtering = true, recommendation = !pane.following)
                     }
                 }
-                if (feed.threads.isNotEmpty()) item { PaginationFooter(feed.loadingMore, feed.error, feed.hasMore) { load(false) } }
+                if (feed.threads.isNotEmpty()) item(key = "page-footer") { PaginationFooter(feed.loadingMore, feed.appendError, feed.hasMore) { load(false) } }
             }
             }
         }
@@ -146,8 +172,8 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
 fun ForumScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, feed: FeedState = model.feed,
     forumName: String = model.forum, sort: dev.hydrogen.tieba.data.ForumSort = model.forumSort, autoHideHeader: Boolean = true) {
     val header = rememberBrowsingHeaderState(autoHideHeader)
-    val visible = feed.threads.filterNot(model.contentFilters::hides)
-    val pinned = visible.filter { it.pinned }
+    val visible = rememberVisibleThreads(feed.threads, model.contentFilters)
+    val (pinned, regular) = remember(visible) { visible.partition { it.pinned } }
     var pinnedExpanded by rememberSaveable(forumName) { mutableStateOf(false) }
     Column(modifier.nestedScroll(header.connection)) {
         BrowsingHeader(header) {
@@ -179,9 +205,13 @@ fun ForumScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState
                     }
                 }
             }
-            if (feed.error != null && feed.threads.isNotEmpty()) item { RefreshFailure(feed.error) { model.loadForum(true) } }
+            if (feed.error != null && feed.threads.isNotEmpty()) item(key = "refresh-error") { RefreshFailure(feed.error) { model.loadForum(true) } }
             if (feed.loading && feed.threads.isEmpty()) item { LoadingRow() }
-            if (!feed.loading && feed.threads.isEmpty()) item { EmptyState("暂时没有内容", feed.error ?: "稍后再来看看", action = "重新加载", onAction = { model.loadForum(true) }) }
+            if (!feed.loading && feed.threads.isEmpty()) item {
+                val message = feed.error
+                if (message != null) EmptyState("帖子暂时无法加载", message, action = "重试", onAction = { model.loadForum(true) })
+                else EmptyState("这个吧暂时没有可显示的帖子", "可以切换排序，或稍后再来看看。")
+            }
             if (pinned.isNotEmpty()) item(key = "pinned-toggle") {
                 BubbleTextButton(onClick = { pinnedExpanded = !pinnedExpanded }, modifier = Modifier.fillMaxWidth()) {
                     Text("置顶 ${pinned.size} 篇 · ${if (pinnedExpanded) "收起" else "展开"}")
@@ -191,8 +221,8 @@ fun ForumScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState
             if (visible.isEmpty() && feed.threads.isNotEmpty()) item {
                 EmptyState("当前内容已被本机过滤", "可以加载下一页，或到阅读设置中取消屏蔽。")
             }
-            items(visible.filterNot { it.pinned }, key = { it.id }, contentType = { "thread" }) { FeedThread(model, it, onImage, filtering = true) }
-            if (feed.threads.isNotEmpty()) item { PaginationFooter(feed.loadingMore, feed.error, feed.hasMore) { model.loadForum() } }
+            items(regular, key = { it.id }, contentType = { "thread" }) { FeedThread(model, it, onImage, filtering = true) }
+            if (feed.threads.isNotEmpty()) item(key = "page-footer") { PaginationFooter(feed.loadingMore, feed.appendError, feed.hasMore) { model.loadForum() } }
         }
         }
     }
@@ -212,15 +242,18 @@ fun ForumRow(forum: ForumItem, onOpen: () -> Unit) {
 }
 
 @Composable
-fun DiscoverScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, autoHideHeader: Boolean = true) {
+fun DiscoverScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, bottomPadding: PaddingValues, autoHideHeader: Boolean = true) {
+    val state = model.discovery
+    val followed = state.page?.followed.orEmpty()
+    val recommended = state.page?.recommended.orEmpty()
     val header = rememberBrowsingHeaderState(autoHideHeader)
     Column(modifier.nestedScroll(header.connection)) {
         BrowsingHeader(header) {
-        ScreenHeading("逛吧", actions = { BubbleIconButton(onClick = model::loadDiscovery, enabled = !model.discovering, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Refresh, "刷新关注和推荐吧", Modifier.size(28.dp)) } })
+        ScreenHeading("逛吧", actions = { BubbleIconButton(onClick = model::loadDiscovery, enabled = !state.loading, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Refresh, "刷新关注和推荐吧", Modifier.size(28.dp)) } })
         }
-        RefreshableList(model.discovering, model::loadDiscovery, hasContent = model.discovery.followed.isNotEmpty() || model.discovery.recommended.isNotEmpty()) {
-        LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = 132.dp)) {
-            item {
+        RefreshableList(state.loading, model::loadDiscovery, hasContent = state.hasContent) {
+        LazyColumn(state = scroll, contentPadding = tabContentPadding(bottomPadding)) {
+            item(key = "browse-intro") {
                 Surface(onClick = onSearch, shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     Row(Modifier.padding(15.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -228,27 +261,34 @@ fun DiscoverScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListSt
                     }
                 }
                 ForumSignInPanel(model)
+            }
+            state.error?.let { message -> item(key = "browse-error") {
+                if (state.hasContent) RefreshFailure(message, onRetry = model::loadDiscovery)
+                else EmptyState("关注和推荐吧未能加载", message, action = "重试", onAction = model::loadDiscovery)
+            } }
+            if (followed.isNotEmpty() || state.showEmptySections) item(key = "follow-heading") {
                 SectionLabel("我关注的吧")
             }
-            if (model.discovering && model.discovery.followed.isEmpty() && model.discovery.recommended.isEmpty()) item { LoadingRow("正在同步关注的吧") }
-            items(model.discovery.followed, key = { "follow:${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
-            if (!model.discovering && model.discovery.followed.isEmpty()) item {
-                Text(if (model.account.loggedIn) "贴吧接口暂未返回关注的吧" else "登录百度账号后同步关注的吧",
+            if (state.loading && !state.hasContent) item(key = "browse-loading") { LoadingRow("正在加载关注和推荐吧") }
+            items(followed, key = { "follow:${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
+            if (state.showEmptySections && followed.isEmpty()) item(key = "follow-empty") {
+                Text(if (model.account.loggedIn) "暂时没有可显示的关注吧" else "登录百度账号后同步关注的吧",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
                 if (!model.account.loggedIn) BubbleTextButton(onClick = model::login, modifier = Modifier.padding(horizontal = 10.dp).heightIn(min = LocalTouchTarget.current)) { Text("登录百度账号") }
             }
-            item {
+            if (model.recentForums.isNotEmpty()) item(key = "browse-recent") {
                 SectionLabel("最近浏览")
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     model.recentForums.forEach { name -> BubbleAssistChip(onClick = { model.openForum(name) }, label = { Text(name) }, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) }
                 }
+            }
+            if (recommended.isNotEmpty() || state.showEmptySections) item(key = "recommend-heading") {
                 SectionLabel("推荐吧")
             }
-            items(model.discovery.recommended, key = { "recommend:${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
-            if (!model.discovering && model.discovery.recommended.isEmpty()) item {
-                Text("贴吧接口本次没有返回推荐社区", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+            items(recommended, key = { "recommend:${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
+            if (state.showEmptySections && recommended.isEmpty()) item(key = "recommend-empty") {
+                Text("暂时没有推荐吧", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
             }
-            model.discoveryError?.let { error -> item { EmptyState("同步没有完成", error, action = "重试", onAction = model::loadDiscovery) } }
         }
         }
     }
@@ -272,7 +312,7 @@ fun MenuRow(icon: ImageVector, title: String, subtitle: String? = null, onClick:
 }
 
 @Composable
-fun ProfileScreen(model: TiebaViewModel, modifier: Modifier) {
+fun ProfileScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: PaddingValues) {
     var coverMenu by remember { mutableStateOf(false) }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(model::replaceProfileCover)
@@ -297,7 +337,7 @@ fun ProfileScreen(model: TiebaViewModel, modifier: Modifier) {
                 }
             }
         })
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 132.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(tabContentPadding(bottomPadding))) {
             Column(Modifier.padding(horizontal = 22.dp)) {
                 val a = model.account
                 ProfileIdentityRow(a, { model.openPanel(PanelKind.People) }, { model.openPanel(PanelKind.Fans) })
@@ -438,8 +478,8 @@ private fun HistorySelectionRow(thread: ThreadItem, checked: Boolean, onChecked:
 }
 
 @Composable
-fun MessagesScreen(model: TiebaViewModel, modifier: Modifier) {
-    NativeInbox(model, modifier)
+fun MessagesScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: PaddingValues) {
+    NativeInbox(model, modifier, bottomPadding)
 }
 
 private data class FeedPane(val following: Boolean,val feed: FeedState,val scroll: LazyListState)

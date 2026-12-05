@@ -64,6 +64,14 @@ data class PublishingDraft(val owner: String, val forum: String = "", val title:
     }
 }
 
+/** Keep both the confirmation affordance and the actual submission guard in sync. */
+internal fun PublishingDraft.missingPublishInput(): String? = when {
+    forum.trim().removeSuffix("吧").isBlank() -> "先选择要发布到的吧"
+    title.isBlank() -> "还需要填写帖子标题"
+    text.isBlank() && images.isEmpty() -> "写点正文，或加一张图片"
+    else -> null
+}
+
 internal suspend fun TiebaApi.uploadImage(context: Context, localUri: String, session: WriteSession, onProgress: (Int) -> Unit): String = withContext(Dispatchers.IO) {
     currentCoroutineContext().ensureActive()
     session.requireCurrent()

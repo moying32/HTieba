@@ -28,23 +28,32 @@ import dev.hydrogen.tieba.data.AppFont
 import dev.hydrogen.tieba.data.ThemePack
 import dev.hydrogen.tieba.data.ThemePalette
 import dev.hydrogen.tieba.R
+import dev.hydrogen.tieba.ui.LocalScriptFonts
+import dev.hydrogen.tieba.ui.ScriptFontFamilies
 
 val LocalVisualStyle = staticCompositionLocalOf { VisualStyle.Liquid }
 val LocalThemePack = staticCompositionLocalOf<ThemePack?> { null }
-val LocalAppFont = staticCompositionLocalOf { AppFont.Theme }
 
 @OptIn(ExperimentalTextApi::class)
 @Composable
 fun appFontFamily(font: AppFont): FontFamily = remember(font) {
     when(font) {
-        AppFont.NotoSans -> FontFamily(*listOf(400 to FontWeight.Normal, 500 to FontWeight.Medium, 600 to FontWeight.SemiBold, 700 to FontWeight.Bold).map { (axis, weight) ->
-            Font(R.font.noto_sans_sc, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(axis)))
-        }.toTypedArray())
+        AppFont.NotoSans -> variableFontFamily(R.font.noto_sans_sc)
+        AppFont.SourceHanSerif -> variableFontFamily(R.font.source_han_serif_sc)
+        AppFont.Inter -> variableFontFamily(R.font.inter)
+        AppFont.Lora -> variableFontFamily(R.font.lora)
         AppFont.WenKai -> FontFamily(Font(R.font.wenkai_lite))
         AppFont.XiaoWei -> FontFamily(Font(R.font.zcool_xiaowei))
         else -> FontFamily.Default
     }
 }
+
+@OptIn(ExperimentalTextApi::class)
+private fun variableFontFamily(resource: Int) = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(resource, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+    },
+)
 
 private val Light = lightColorScheme(
     primary = Color(0xFF326A54), onPrimary = Color.White, primaryContainer = Color(0xFFE4EDE3),
@@ -66,38 +75,36 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-fun HydrogenTheme(mode: ThemeMode, accent: String = "326A54", style: VisualStyle = VisualStyle.Liquid,
-    custom: ThemePack? = null, font: AppFont = AppFont.Theme, glassPalette: GlassPalette = GlassPalette.Mist, content: @Composable () -> Unit) {
+internal fun HydrogenTheme(mode: ThemeMode, accent: String = "326A54", style: VisualStyle = VisualStyle.Liquid,
+    custom: ThemePack? = null, glassPalette: GlassPalette = GlassPalette.Mist,
+    scriptFonts: ScriptFontFamilies = ScriptFontFamilies(), content: @Composable () -> Unit) {
     val dark = mode == ThemeMode.Dark || (mode == ThemeMode.System && isSystemInDarkTheme())
     val seed = runCatching { Color(0xFF000000 or accent.toLong(16)) }.getOrDefault(Color(0xFF326A54))
     val effectiveStyle = if (custom == null) style else VisualStyle.Liquid
-    val claude = font == AppFont.Theme && custom == null && effectiveStyle == VisualStyle.Claude
-    val editorial = custom == null && effectiveStyle == VisualStyle.Claude
-    val family = if (claude) anthropicFamily(R.font.anthropic_sans) else
-        appFontFamily(if (font == AppFont.Theme) custom?.font ?: AppFont.System else font)
+    val claude = custom == null && effectiveStyle == VisualStyle.Claude
+    val family = if (claude) anthropicFamily(R.font.anthropic_sans) else appFontFamily(custom?.font ?: AppFont.System)
     val headingFont = if (claude) anthropicFamily(R.font.anthropic_serif) else family
-    val labelFont = if (font == AppFont.Theme && custom == null && effectiveStyle == VisualStyle.Pixel) FontFamily.Monospace else family
-    val headingWeight = if (effectiveStyle == VisualStyle.Pixel) FontWeight.Bold else FontWeight.SemiBold
+    val labelFont = if (custom == null && effectiveStyle == VisualStyle.Pixel) FontFamily.Monospace else family
     val scheme = remember(seed, dark, style, custom, glassPalette) {
         if (custom == null) customColorScheme(seed, dark, style, glassPalette) else packColorScheme(custom, seed, dark)
     }
-    CompositionLocalProvider(LocalVisualStyle provides effectiveStyle, LocalThemePack provides custom,LocalAppFont provides font) {
+    CompositionLocalProvider(LocalVisualStyle provides effectiveStyle, LocalThemePack provides custom,LocalScriptFonts provides scriptFonts) {
     MaterialTheme(colorScheme = scheme, shapes = effectiveStyle.design.shapes, typography = Typography(
-        headlineLarge = TextStyle(fontFamily = headingFont, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold),
+        headlineLarge = HydrogenTokens.pageTitle.apply(TextStyle(fontFamily = headingFont)),
         displayLarge = TextStyle(fontFamily=headingFont,fontSize=57.sp,lineHeight=64.sp),
         displayMedium = TextStyle(fontFamily=headingFont,fontSize=45.sp,lineHeight=52.sp),
         displaySmall = TextStyle(fontFamily=headingFont,fontSize=36.sp,lineHeight=44.sp),
         headlineMedium = TextStyle(fontFamily=headingFont,fontSize=28.sp,lineHeight=36.sp),
         headlineSmall = TextStyle(fontFamily = headingFont, fontSize = 23.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold),
-        titleLarge = TextStyle(fontFamily = headingFont, fontSize = if (editorial) 23.sp else 20.sp, lineHeight = 30.sp, fontWeight = headingWeight),
-        titleMedium = TextStyle(fontFamily = headingFont, fontSize = if (editorial) 17.sp else 16.sp, lineHeight = 25.sp, fontWeight = headingWeight),
-        titleSmall = TextStyle(fontFamily=family,fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium),
-        bodyLarge = TextStyle(fontFamily=family,fontSize = 16.sp, lineHeight = 27.sp),
-        bodyMedium = TextStyle(fontFamily=family,fontSize = 14.sp, lineHeight = 22.sp),
-        bodySmall = TextStyle(fontFamily=family,fontSize = 12.sp, lineHeight = 18.sp),
-        labelLarge = TextStyle(fontFamily=labelFont,fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-        labelMedium = TextStyle(fontFamily=labelFont,fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-        labelSmall = TextStyle(fontFamily=labelFont,fontSize=11.sp,lineHeight=16.sp,fontWeight=FontWeight.Medium),
+        titleLarge = HydrogenTokens.sectionTitle.apply(TextStyle(fontFamily = headingFont)),
+        titleMedium = HydrogenTokens.barTitle.apply(TextStyle(fontFamily = headingFont)),
+        titleSmall = HydrogenTokens.smallTitle.apply(TextStyle(fontFamily = family)),
+        bodyLarge = HydrogenTokens.longBody.apply(TextStyle(fontFamily = family)),
+        bodyMedium = HydrogenTokens.standardBody.apply(TextStyle(fontFamily = family)),
+        bodySmall = HydrogenTokens.supporting.apply(TextStyle(fontFamily = family)),
+        labelLarge = HydrogenTokens.controlLabel.apply(TextStyle(fontFamily = labelFont)),
+        labelMedium = HydrogenTokens.smallLabel.apply(TextStyle(fontFamily = labelFont)),
+        labelSmall = HydrogenTokens.badgeLabel.apply(TextStyle(fontFamily = labelFont)),
     )) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
     }

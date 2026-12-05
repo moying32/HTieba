@@ -45,12 +45,19 @@ fun PersonRow(profile: UserProfile, onOpen: () -> Unit) {
 @Composable
 fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, state: PanelState? = model.panel) {
     val state = state ?: return
-    if(state.kind==PanelKind.Search) { SearchScreen(model,state,modifier,onImage); return }
+    val closePanel = if (state.kind == PanelKind.Search || state.kind == PanelKind.Publish) {
+        // AnimatedContent keeps outgoing panels composed. Only the visible route may consume Back.
+        editorBackAction(active = model.pageRoute == "panel:${state.key}", onLeave = model::closePanel)
+    } else model::closePanel
+    if (state.kind == PanelKind.Search) {
+        SearchScreen(model, state, modifier, onImage, onBack = closePanel)
+        return
+    }
     var deleting by remember(state.key) { mutableStateOf<UserContent?>(null) }
     val showThreads = state.kind != PanelKind.Comments
     val own = state.uid == model.account.uid && model.account.loggedIn
     Column(modifier) {
-        ScreenHeading(if (state.kind == PanelKind.Notices) state.noticeKind.label else state.kind.label, model::closePanel, actions = {
+        ScreenHeading(if (state.kind == PanelKind.Notices) state.noticeKind.label else state.kind.label, closePanel, actions = {
             if (state.kind !in listOf(PanelKind.Search, PanelKind.Publish)) BubbleIconButton(onClick = { model.loadPanel(true) }, enabled = !state.loading) { ThemeIcon(Icons.Outlined.Refresh, "刷新") }
         })
         if (state.kind == PanelKind.Publish) { PublishingScreen(model); return@Column }

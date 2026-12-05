@@ -6,19 +6,24 @@ import dev.hydrogen.tieba.ui.theme.SurfaceFinish
 import dev.hydrogen.tieba.ui.theme.currentDesign
 import dev.hydrogen.tieba.ui.theme.actionShape
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import dev.hydrogen.tieba.ui.theme.PixelPanelShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,18 +42,15 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.layout.onSizeChanged
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 val LocalRichEffects = staticCompositionLocalOf { true }
@@ -83,7 +85,7 @@ fun Modifier.pressMotion(source: MutableInteractionSource): Modifier = composed 
 
 @Composable
 fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid: Boolean = false,
-    focus: () -> Float = { .5f }, tintStrength: Float = 1f, content: @Composable () -> Unit) {
+    tintStrength: Float = 1f, shapeOverride: Shape? = null, content: @Composable () -> Unit) {
     val design = currentDesign
     val rich = backdrop && liquid && LocalRichEffects.current && design.finish == SurfaceFinish.Liquid
     val refracts = design.finish == SurfaceFinish.Liquid && liquid
@@ -97,7 +99,8 @@ fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid:
     val transparency = LocalGlassTransparency.current
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < .5f
-    val shape = if (style == VisualStyle.Pixel) MaterialTheme.shapes.large else RoundedCornerShape(if (refracts) 48.dp else design.panel.dp)
+    val shape = shapeOverride ?: if (style == VisualStyle.Pixel) MaterialTheme.shapes.large
+        else RoundedCornerShape(if (refracts) 48.dp else design.panel.dp)
     val tint = scheme.surface
     val strength = tintStrength.coerceIn(0f, 1f)
     val opacity = if (dark) .93f - transparency * .74f else .96f - transparency * .79f
@@ -115,26 +118,28 @@ fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid:
     Box(modifier.shadow(if (rich) 12.dp else 0.dp, shape, ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .15f),
         spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .18f)).clip(shape)
         .onGloballyPositioned { position = it.positionInRoot() }
-        .drawWithContent {
-            val canSample = Build.VERSION.SDK_INT >= 31 && rich && scene != null &&
-                position.isSpecified && scene.origin.isSpecified && scene.layer.size.width > 0 &&
-                scene.layer.size.height > 0 && size.minDimension >= 1f
-            // Keep a full backdrop under controls while the source is being measured or on older Android.
-            if (canSample) {
-                blurred.renderEffect = if (Build.VERSION.SDK_INT >= 33 && refraction != null)
-                    refraction.effect(size.width, size.height, density, focus(), transparency)
+        .drawWithCache {
+            // Geometry and tint change rarely. The independent lens moves as a layer,
+            // so its position never makes the backdrop build a new shader chain.
+            val effect = if (rich && size.minDimension >= 1f && Build.VERSION.SDK_INT >= 31) {
+                if (Build.VERSION.SDK_INT >= 33 && refraction != null)
+                    refraction.effect(size.width, size.height, density, transparency)
                 else BlurEffect(blurRadius.toPx(), blurRadius.toPx(), TileMode.Clamp)
-                blurred.record(size = IntSize(size.width.roundToInt(), size.height.roundToInt())) {
-                    drawRect(tint)
-                    val delta = scene.origin - position
-                    translate(delta.x, delta.y) { drawLayer(scene.layer) }
-                }
-                drawLayer(blurred)
-                drawRect(fill)
-            } else {
-                drawRect(tint)
+            } else null
+            blurred.renderEffect = effect
+            onDrawWithContent {
+                if (effect != null && scene != null && position.isSpecified && scene.origin.isSpecified &&
+                    scene.layer.size.width > 0 && scene.layer.size.height > 0) {
+                    blurred.record(size = IntSize(size.width.roundToInt(), size.height.roundToInt())) {
+                        drawRect(tint)
+                        val delta = scene.origin - position
+                        translate(delta.x, delta.y) { drawLayer(scene.layer) }
+                    }
+                    drawLayer(blurred)
+                    drawRect(fill)
+                } else drawRect(tint)
+                drawContent()
             }
-            drawContent()
         }
         .then(when {
             rich -> Modifier.border(1.dp, rim, shape)
@@ -146,8 +151,8 @@ fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid:
     }
 }
 
-internal fun Modifier.frostedNavigationLabel(tint: Color, opacity: Float): Modifier = drawWithCache {
-    val radius = size.height / 2f
+internal fun Modifier.frostedNavigationLabel(tint: Color, opacity: Float, coverage: () -> Float = { 1f }): Modifier = drawWithCache {
+    val radius = (size.height / 2f).coerceAtLeast(.5f)
     val center = Offset(size.width / 2f, radius)
     val brush = Brush.radialGradient(
         0f to tint.copy(alpha = opacity),
@@ -157,10 +162,10 @@ internal fun Modifier.frostedNavigationLabel(tint: Color, opacity: Float): Modif
         center = center,
         radius = radius,
     )
-    val horizontalScale = size.width / size.height
+    val horizontalScale = size.width / (radius * 2f)
     onDrawBehind {
         scale(scaleX = horizontalScale, scaleY = 1f, pivot = center) {
-            drawCircle(brush, radius, center)
+            drawCircle(brush, radius, center, alpha = coverage())
         }
     }
 }
@@ -168,112 +173,134 @@ internal fun Modifier.frostedNavigationLabel(tint: Color, opacity: Float): Modif
 internal const val NavigationGlassTintStrength = .76f
 
 @Composable
-fun GlassNavigation(model: TiebaViewModel) {
+internal fun tabContentPadding(scaffoldPadding: PaddingValues): PaddingValues {
+    // Read in layout so list content keeps its scroll state when the bar is remeasured.
+    return remember(scaffoldPadding) {
+        object : PaddingValues {
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+            override fun calculateTopPadding() = 0.dp
+            override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+            override fun calculateBottomPadding() = maxOf(132.dp, scaffoldPadding.calculateBottomPadding() + 12.dp)
+        }
+    }
+}
+
+@Composable
+fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {}) {
     val motion = LocalMotionEnabled.current
     val design = currentDesign
     val rich = LocalRichEffects.current
     val style = LocalVisualStyle.current
     // Label tint feathers out over the same blurred scene as the surrounding bar.
     val labelOpacity = navigationFadeOpacity(model.navigationFadeEnabled && rich, model.navigationFadeTransparency)
-    val scope = rememberCoroutineScope()
-    val position = remember { Animatable(model.tab.ordinal.toFloat()) }
+    // The drawing and the gesture share one rendered position. Grabbing a spring
+    // never replays its target, and releasing doesn't wait for a snap coroutine.
+    var position by remember { mutableFloatStateOf(model.tab.ordinal.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
-    var tracked by remember { mutableFloatStateOf(position.value) }
     var releaseVelocity by remember { mutableFloatStateOf(0f) }
-    var releaseCount by remember { mutableIntStateOf(0) }
-    val tracker = remember { VelocityTracker() }
-    LaunchedEffect(model.tab, dragging, releaseCount, motion) {
+    var settle by remember { mutableIntStateOf(0) }
+    val stretch = animateFloatAsState(if (motion && dragging && design.finish == SurfaceFinish.Liquid) .065f else 0f,
+        tween(if (motion) 120 else 0, easing = HydrogenMotion.EaseOut), label = "导航透镜形变")
+    LaunchedEffect(model.tab, dragging, settle, motion) {
         if (!dragging) {
-            if (motion) position.animateTo(model.tab.ordinal.toFloat(),
-                spring(dampingRatio = if (releaseVelocity == 0f) 1f else .8f, stiffness = 650f),
-                initialVelocity = releaseVelocity)
-            else position.snapTo(model.tab.ordinal.toFloat())
+            val target = model.tab.ordinal.toFloat()
+            val velocity = releaseVelocity
             releaseVelocity = 0f
+            if (!motion) position = target
+            else if (position != target || velocity != 0f) animate(position, target, velocity,
+                spring(dampingRatio = if (velocity == 0f) 1f else .88f, stiffness = 650f)) { value, _ ->
+                if (!dragging) position = value
+            }
         }
     }
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-        GlassPanel(Modifier.widthIn(max = 500.dp).fillMaxWidth(), backdrop = true, liquid = true, tintStrength = NavigationGlassTintStrength,
-            focus = { ((if (dragging) NavigationPhysics.resist(tracked) else position.value) + .5f) / 5f }) {
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
+    val lensShape = if (design.finish == SurfaceFinish.Liquid) CircleShape else design.actionShape(style)
+    val outerShape = when (style) { VisualStyle.Liquid -> CircleShape; VisualStyle.Pixel -> PixelPanelShape; else -> null }
+    BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+        val target = LocalTouchTarget.current
+        val density = LocalDensity.current
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+        val usableWidth = with(density) { maxWidth.roundToPx() }
+        val targetPx = with(density) { target.roundToPx() }
+        val columns = NavigationPhysics.columns(usableWidth, targetPx,
+            with(density) { 16.dp.roundToPx() * 2 + 5.dp.roundToPx() * 2 })
+        val compact = columns < HomeTab.entries.size
+        val inset = if (compact) 0.dp else 5.dp
+        val group = Modifier.padding(horizontal = if (compact) 0.dp else 16.dp, vertical = 9.dp)
+        GlassPanel(group.widthIn(max = 500.dp).fillMaxWidth(), backdrop = !compact, liquid = !compact, tintStrength = NavigationGlassTintStrength,
+            shapeOverride = if (compact) null else outerShape) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(inset)
+                .onFocusChanged { onFocusChanged(it.hasFocus) }.focusGroup().selectableGroup()) {
                 val slot = maxWidth / HomeTab.entries.size
                 val slotPx = with(LocalDensity.current) { slot.toPx() }
                 val insetPx = with(LocalDensity.current) { 2.dp.toPx() }
-                val density = LocalDensity.current
-                var rowHeight by remember(density) { mutableIntStateOf(with(density) { 60.dp.roundToPx() }) }
-                val lensShape = design.actionShape(style)
                 val tint = MaterialTheme.colorScheme.surface
-                Box(Modifier.width(slot - 4.dp).height(with(density) { rowHeight.toDp() }).graphicsLayer {
-                    translationX = (if (dragging) NavigationPhysics.resist(tracked) else position.value) * slotPx + insetPx
-                    val stretch = if (!motion || design.finish != SurfaceFinish.Liquid) 0f else if (dragging) .07f else (abs(position.velocity) * .012f).coerceAtMost(.16f)
-                    scaleX = 1f + stretch
-                    scaleY = 1f - stretch * .25f
-                }.then(if (rich) Modifier.shadow(2.dp, lensShape) else Modifier)
-                    .clip(lensShape)
-                    .background(if (rich) Brush.verticalGradient(listOf(
-                        MaterialTheme.colorScheme.surface.copy(alpha = .91f), MaterialTheme.colorScheme.primaryContainer.copy(alpha = .88f),
-                    )) else Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primaryContainer)))
-                    .then(if (style == VisualStyle.Pixel) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .60f), lensShape) else Modifier)
-                    .then(if (rich && style == VisualStyle.Liquid) Modifier.border(.8.dp,
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = .78f), tint.copy(alpha = .16f))), lensShape)
-                        else Modifier))
-                Row(Modifier.fillMaxWidth().onSizeChanged { rowHeight = it.height }.pointerInput(slotPx, motion) {
-                    var accumulated = 0f
-                    var start = 0f
-                    fun finish(cancelled: Boolean) {
-                        val velocity = if (cancelled || !motion) 0f else (tracker.calculateVelocity().x / slotPx).coerceIn(-15f, 15f)
-                        val destination = if (cancelled) model.tab else NavigationPhysics.destination(tracked, velocity)
-                        scope.launch {
-                            position.snapTo(NavigationPhysics.resist(tracked))
-                            releaseVelocity = velocity
-                            dragging = false
-                            releaseCount++
-                            model.navigateTab(destination)
-                        }
+                if (!compact) Box(Modifier.matchParentSize()) {
+                    Box(Modifier.width((slot - 4.dp).coerceAtLeast(0.dp)).fillMaxHeight().graphicsLayer {
+                        translationX = direction * (position * slotPx + insetPx)
+                        scaleX = 1f + stretch.value
+                        scaleY = 1f - stretch.value * .25f
+                    }.then(if (rich) Modifier.shadow(2.dp, lensShape) else Modifier)
+                        .clip(lensShape)
+                        .background(if (rich) Brush.verticalGradient(listOf(
+                            MaterialTheme.colorScheme.surface.copy(alpha = .91f), MaterialTheme.colorScheme.primaryContainer.copy(alpha = .88f),
+                        )) else Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primaryContainer)))
+                        .then(if (style == VisualStyle.Pixel) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .60f), lensShape) else Modifier)
+                        .then(if (rich && style == VisualStyle.Liquid) Modifier.border(.8.dp,
+                            Brush.verticalGradient(listOf(Color.White.copy(alpha = .78f), tint.copy(alpha = .16f))), lensShape)
+                            else Modifier))
+                }
+                val drag = if (compact) Modifier else Modifier.pointerInput(slotPx, motion, direction) {
+                    if (slotPx <= 0f) return@pointerInput
+                    val tracker = VelocityTracker()
+                    var rawPosition = 0f
+                    var lastMove = 0L
+                    fun finish(cancelled: Boolean, up: Long = lastMove) {
+                        val velocity = if (cancelled) 0f else NavigationPhysics.liftVelocity(
+                            (direction * tracker.calculateVelocity().x / slotPx).coerceIn(-15f, 15f), lastMove, up)
+                        val destination = if (cancelled) model.tab else NavigationPhysics.destination(rawPosition, velocity, model.tab)
+                        releaseVelocity = NavigationPhysics.renderedVelocity(rawPosition, velocity)
+                        dragging = false
+                        settle++
+                        if (!cancelled && destination != model.tab) model.navigateTab(destination)
                     }
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            start = position.value
-                            tracked = start
-                            accumulated = 0f
-                            tracker.resetTracking()
-                            dragging = true
-                        },
-                        onHorizontalDrag = { change, delta ->
-                            change.consume()
-                            accumulated += delta
-                            tracked = start + accumulated / slotPx
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                        },
-                        onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
-                    )
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    HomeTab.entries.forEach { destination ->
-                        val active = model.tab == destination
-                        val interaction = remember { MutableInteractionSource() }
-                        val pressed by interaction.collectIsPressedAsState()
-                        val colors = MaterialTheme.colorScheme
-                        val labelBacking = if (labelOpacity > 0f && !active) {
-                            Modifier.frostedNavigationLabel(colors.surface, labelOpacity)
-                        } else Modifier
-                        Column(Modifier.weight(1f).clip(lensShape)
-                            .then(labelBacking)
-                            .background(if (pressed) colors.onSurface.copy(alpha = .08f) else Color.Transparent)
-                            .clickable(interactionSource = interaction, indication = null,
-                                role = if (destination == HomeTab.Compose) Role.Button else Role.Tab) { model.navigateTab(destination) }
-                            .semantics { selected = active }.heightIn(min = 60.dp).padding(vertical = 7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            val tint = if (active || destination == HomeTab.Compose) colors.primary else colors.onSurfaceVariant
-                            Column(Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                val claudeAction = style == VisualStyle.Claude && destination == HomeTab.Compose
-                                Box(if (claudeAction) Modifier.background(colors.primary, RoundedCornerShape(9.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp) else Modifier) {
-                                    ThemeTabIcon(destination, active, Modifier.size(if (style == VisualStyle.Pixel) 25.dp else 23.dp),
-                                        if (claudeAction) colors.onPrimary else tint)
+                    try {
+                        detectDragGestures(
+                            orientationLock = Orientation.Horizontal, shouldAwaitTouchSlop = { true },
+                            onDragStart = { down, _, _ ->
+                                rawPosition = NavigationPhysics.unresist(position)
+                                tracker.resetTracking()
+                                tracker.addPosition(down.uptimeMillis, down.position)
+                                lastMove = down.uptimeMillis
+                                dragging = true
+                            },
+                            onDrag = { change, delta ->
+                                change.consume()
+                                if (delta.x != 0f) lastMove = change.uptimeMillis
+                                rawPosition += direction * delta.x / slotPx
+                                position = NavigationPhysics.resist(rawPosition)
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                            },
+                            onDragEnd = { up -> finish(false, up.uptimeMillis) }, onDragCancel = { finish(true) },
+                        )
+                    } finally {
+                        if (dragging) finish(true)
+                    }
+                }
+                val entries = HomeTab.entries
+                val items = if (compact) entries.chunked(columns) else listOf(entries)
+                Column(Modifier.fillMaxWidth().then(drag)) {
+                    items.forEach { row ->
+                        val sideWeight = (columns - row.size) / 2f
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (sideWeight > 0f) Spacer(Modifier.weight(sideWeight))
+                            row.forEach { destination ->
+                                key(destination) {
+                                    NavigationEntry(destination, model.tab == destination, Modifier.weight(1f), lensShape,
+                                        compact, labelOpacity, coverage = { NavigationPhysics.labelCoverage(position, destination.ordinal) },
+                                        onClick = { model.navigateTab(destination) })
                                 }
-                                Text(destination.title, style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) colors.primary else colors.onSurfaceVariant)
                             }
+                            if (sideWeight > 0f) Spacer(Modifier.weight(sideWeight))
                         }
                     }
                 }
@@ -282,3 +309,36 @@ fun GlassNavigation(model: TiebaViewModel) {
     }
 }
 
+@Composable
+private fun NavigationEntry(destination: HomeTab, active: Boolean, modifier: Modifier, shape: Shape,
+    compact: Boolean, labelOpacity: Float, coverage: () -> Float, onClick: () -> Unit) {
+    val style = LocalVisualStyle.current
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    val labelBacking = if (!compact && labelOpacity > 0f) Modifier.frostedNavigationLabel(colors.surface, labelOpacity, coverage) else Modifier
+    val role = if (destination == HomeTab.Compose) Role.Button else Role.Tab
+    val action = if (role == Role.Tab) Modifier.selectable(active, interactionSource = interaction, indication = null, role = role, onClick = onClick)
+        else Modifier.clickable(interactionSource = interaction, indication = null, role = role, onClick = onClick)
+    val background = when {
+        pressed -> colors.onSurface.copy(alpha = .08f)
+        compact && active -> colors.primaryContainer
+        else -> Color.Transparent
+    }
+    val tint = if (active || destination == HomeTab.Compose) colors.primary else colors.onSurfaceVariant
+    val focusRing = if (focused) Modifier.border(2.dp, colors.onSurface, shape) else Modifier
+    Column(modifier.clip(shape).then(labelBacking).background(background).then(focusRing)
+        .onFocusChanged { focused = it.isFocused }.then(action)
+        .heightIn(min = maxOf(if (compact) 0.dp else 60.dp, LocalTouchTarget.current)).padding(vertical = if (compact) 4.dp else 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        val claudeAction = style == VisualStyle.Claude && destination == HomeTab.Compose
+        Box(if (claudeAction) Modifier.background(colors.primary, RoundedCornerShape(9.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp) else Modifier) {
+            ThemeTabIcon(destination, active, Modifier.size(if (style == VisualStyle.Pixel) 25.dp else 23.dp),
+                if (claudeAction) colors.onPrimary else tint)
+        }
+        Text(destination.title, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelMedium,
+            color = if (active) colors.primary else colors.onSurfaceVariant)
+    }
+}

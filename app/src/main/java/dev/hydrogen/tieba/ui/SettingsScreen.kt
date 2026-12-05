@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import dev.hydrogen.tieba.data.DEFAULT_INTERFACE_SCALE
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,7 +88,8 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                         "appearance" -> {
                             StylePicker(model)
                             if (model.customTheme == null && model.visualStyle == VisualStyle.Liquid) GlassPreferences(model)
-                            if (currentDesign.finish != SurfaceFinish.Solid) NavigationFadePreferences(model)
+                            if (currentDesign.finish != SurfaceFinish.Solid && (model.customTheme != null || model.visualStyle != VisualStyle.Liquid))
+                                NavigationFadePreferences(model, showPreview = true)
                             SectionLabel("推荐页正文行数")
                             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 (2..6).forEach { lines ->
@@ -123,7 +125,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             }
                         }
                         "size" -> {
-                            BubbleTextButton(onClick={ openPage("fonts") },modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp).heightIn(min=LocalTouchTarget.current)) { Text("更换字体 · ${model.appFont.label}") }
+                            BubbleTextButton(onClick={ openPage("fonts") },modifier=Modifier.fillMaxWidth().padding(horizontal=20.dp).heightIn(min=LocalTouchTarget.current)) { Text("更换字体 · 中英文独立设置") }
                             SizePreferences(model)
                         }
                         "media" -> {
@@ -250,7 +252,10 @@ private fun SizePreferences(model: TiebaViewModel) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { model.changeTextScale(text); model.changeInterfaceScale(interfaceSize) },
                 enabled = text != model.textScale || interfaceSize != model.interfaceScale, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("应用大小") }
-            BubbleTextButton(onClick = { text = 1f; interfaceSize = 1f; model.changeTextScale(1f); model.changeInterfaceScale(1f) }, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("恢复 100%") }
+            BubbleTextButton(onClick = {
+                text = 1f; interfaceSize = DEFAULT_INTERFACE_SCALE
+                model.changeTextScale(text); model.changeInterfaceScale(interfaceSize)
+            }, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("恢复默认大小") }
         }
     }
 }
@@ -259,15 +264,15 @@ private fun SizePreferences(model: TiebaViewModel) {
 private fun GlassPreferences(model: TiebaViewModel) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("玻璃透明度", style = MaterialTheme.typography.titleMedium)
+            Text("整条玻璃底栏", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text("${(model.glassTransparency * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
         }
-        GlassTransparencyPreview()
+        GlassTransparencyPreview(navigationLabelOpacity = navigationFadeOpacity(model.navigationFadeEnabled, model.navigationFadeTransparency))
         GlassSlider(
             value = model.glassTransparency,
             onValueChange = model::previewGlassTransparency,
             onValueChangeFinished = model::saveGlassTransparency,
-            valueRange = 0f..1f, steps = 0, label = "玻璃透明度",
+            valueRange = 0f..1f, steps = 0, label = "整条玻璃底栏透明度",
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("柔雾", style = MaterialTheme.typography.bodySmall)
@@ -281,16 +286,17 @@ private fun GlassPreferences(model: TiebaViewModel) {
             }
         }
     }
+    NavigationFadePreferences(model, showPreview = false)
 }
 
 @Composable
-private fun NavigationFadePreferences(model: TiebaViewModel) {
+private fun NavigationFadePreferences(model: TiebaViewModel, showPreview: Boolean) {
     val rich = LocalRichEffects.current
     val enabled = model.navigationFadeEnabled
     val transparency = model.navigationFadeTransparency
     PreferenceSwitch(
         "底栏标签渐隐",
-        if (rich) "在未选中的标签下显示渐隐毛玻璃" else "开启「显示玻璃效果」后生效",
+        if (rich) "只改变未选中标签的底色，不改变整条玻璃" else "开启「显示玻璃效果」后生效",
         enabled, model::changeNavigationFadeEnabled,
     )
     if (!enabled) return
@@ -301,7 +307,7 @@ private fun NavigationFadePreferences(model: TiebaViewModel) {
             Text("渐隐中心透明度", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text("${(transparency * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
         }
-        if (rich) GlassTransparencyPreview(navigationLabelOpacity = navigationFadeOpacity(true, transparency))
+        if (rich && showPreview) GlassTransparencyPreview(navigationLabelOpacity = navigationFadeOpacity(true, transparency))
         GlassSlider(
             value = transparency,
             onValueChange = model::previewNavigationFadeTransparency,
@@ -431,7 +437,7 @@ private fun AccentPicker(model: TiebaViewModel, onDismiss: () -> Unit) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); focus.clearFocus() }), modifier = Modifier.fillMaxWidth())
             HydrogenTheme(model.theme, if (valid) hex else model.accentColor, model.visualStyle,
-                model.customTheme, model.appFont, model.glassPalette) {
+                model.customTheme, model.glassPalette, scriptFonts = LocalScriptFonts.current) {
                 Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("主题预览", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)

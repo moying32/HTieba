@@ -168,7 +168,7 @@ internal suspend fun TiebaApi.search(query: String, kind: SearchKind, page: Int)
             }.filter { it.id.isNotBlank() }.distinctBy { it.id }
             SearchPage(threads=items,page=page,hasMore=more)
         }
-        SearchKind.Forum -> SearchPage(forums=matches().map { ForumItem(text(it,"forum_id","id"),text(it,"forum_name","name"),IdentityParser.imageUrl(text(it,"avatar")),text(it,"intro","slogan")) }.filter { it.name.isNotBlank() }.distinctBy { it.name },page=page,hasMore=more)
+        SearchKind.Forum -> SearchPage(forums=matches().map { ForumItem(text(it,"forum_id","id"),text(it,"forum_name","name"),IdentityParser.imageUrl(text(it,"avatar")),text(it,"intro","slogan")) }.filter { it.name.isNotBlank() },page=page,hasMore=more)
         SearchKind.User -> SearchPage(users=matches().map(CommunityParser::profile).filter { it.person.id.isNotBlank() }.distinctBy { it.person.id },page=page,hasMore=more)
     }
 }

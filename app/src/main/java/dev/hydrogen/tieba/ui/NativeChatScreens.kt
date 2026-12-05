@@ -19,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,7 +48,7 @@ import androidx.lifecycle.repeatOnLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier) {
+internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPadding: PaddingValues) {
     val chat = model.chats
     var filter by rememberSaveable { mutableStateOf("全部") }; var query by rememberSaveable { mutableStateOf("") }
     var newPrivate by rememberSaveable { mutableStateOf(false) }
@@ -61,36 +63,68 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier) {
         }
     }
     Column(modifier) {
-        ScreenHeading("消息",actions = {
-            BubbleIconButton(onClick = { newPrivate = true }) { ThemeIcon(Icons.Outlined.Edit,"新私信") }
-            BubbleIconButton(onClick = { chat.showDirectory() }) { ThemeIcon(Icons.Outlined.GroupAdd,"查找吧群") }
-        })
-        Row(Modifier.padding(horizontal = 12.dp),horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(Icons.Outlined.FavoriteBorder to "点赞",Icons.Outlined.ChatBubbleOutline to "回复",Icons.Outlined.AlternateEmail to "@我").forEach { (icon,label) ->
-                CompactBubbleButton(onClick = { model.openPanel(PanelKind.Notices,notice = when(label) { "点赞" -> NoticeKind.Like; "@我" -> NoticeKind.At; else -> NoticeKind.Reply }) },
-                    modifier = Modifier.weight(1f),fill = true,visualMinHeight = 60.dp,
-                    contentPadding = PaddingValues(horizontal = 10.dp,vertical = 16.dp)) {
-                    ThemeIcon(icon,null,Modifier.size(17.dp)); Spacer(Modifier.width(5.dp)); Text(if(label == "@我") "我" else label,style = MaterialTheme.typography.labelLarge)
+        ScreenHeading("消息")
+        LazyColumn(Modifier.weight(1f), contentPadding = tabContentPadding(bottomPadding)) {
+            item("activity") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("互动通知", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(Triple(NoticeKind.Reply, Icons.Outlined.ChatBubbleOutline, "回复"),
+                            Triple(NoticeKind.At, Icons.Outlined.AlternateEmail, "@我"),
+                            Triple(NoticeKind.Like, Icons.Outlined.FavoriteBorder, "点赞")).forEach { (kind, icon, label) ->
+                            CompactBubbleButton(onClick = { model.openPanel(PanelKind.Notices, notice = kind) },
+                                modifier = Modifier.weight(1f), fill = true, visualMinHeight = 64.dp,
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    ThemeIcon(icon, null, Modifier.size(20.dp))
+                                    Text(label, style = MaterialTheme.typography.labelLarge,
+                                        modifier = if (kind == NoticeKind.At) Modifier.semantics { contentDescription = "提到我的消息" } else Modifier)
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }
-        AppTextField(query,{ query = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true, placeholder = { Text("搜索会话或消息") })
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            listOf("全部","私信","吧群","本机未看").forEach { label -> BubbleFilterChip(filter == label,{ filter = label },{ Text(label) }) }
-        }
-        val visible = chat.conversations.filter { c ->
-            (filter != "私信" || c.room == null) && (filter != "吧群" || c.room != null) &&
-                (filter != "本机未看" || c.messages.any { it.time > c.seen && it.senderId != model.account.uid }) &&
-                (query.isBlank() || c.person.name.contains(query,true) || c.messages.any { it.text.contains(query,true) })
-        }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.messages.lastOrNull()?.time ?: 0 })
-        LazyColumn(Modifier.weight(1f),contentPadding = PaddingValues(bottom = 130.dp)) {
+            item("conversations") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text("会话", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BubbleOutlinedButton(onClick = model::openPrivateMessages) { Text("打开官方私信网页") }
+                        BubbleTextButton(onClick = { chat.showDirectory() }) { Text("查找吧群") }
+                        if (chat.privateEnabled && PrivateChatConnection.ENABLED) {
+                            BubbleTextButton(onClick = { newPrivate = true }) { Text("新私信") }
+                        }
+                    }
+                    if (model.account.loggedIn) {
+                        AppTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("搜索已加载的会话和消息") })
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("全部", "私信", "吧群", "本机未看").forEach { label ->
+                                BubbleFilterChip(filter == label, { filter = label }, { Text(label) })
+                            }
+                        }
+                    }
+                }
+            }
+            val visible = chat.conversations.filter { c ->
+                (filter != "私信" || c.room == null) && (filter != "吧群" || c.room != null) &&
+                    (filter != "本机未看" || c.messages.any { it.time > c.seen && it.senderId != model.account.uid }) &&
+                    (query.isBlank() || c.person.name.contains(query,true) || c.messages.any { it.text.contains(query,true) })
+            }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.messages.lastOrNull()?.time ?: 0 })
             if(!model.account.loggedIn) item { EmptyState("登录后查看消息","私信与吧群均使用百度贴吧账号。",action = "登录",onAction = model::login) }
             if(model.account.loggedIn) item {
                 Column(Modifier.padding(horizontal = 16.dp,vertical = 4.dp)) {
-                    Text(if(chat.privateEnabled) "私信使用百度旧版接口，首次登录时的账号凭据缺少 HTTPS 保护，可在设置 → 账号关闭。" else "旧版私信连接已关闭，可在设置 → 账号开启；本机记录仍可查看。",style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(chat.privateSyncedAt > 0) Text("上次私信同步：${chatSyncTime(chat.privateSyncedAt)} · 仅含接口窗口与本机记录",style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("吧群仅列出本机最近打开的群；前台分批同步，不代表百度完整入群列表。",style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if(chat.error != null) BubbleTextButton(onClick = model::openPrivateMessages) { Text("打开官方私信") }
+                    Text(if (chat.privateEnabled && PrivateChatConnection.ENABLED)
+                        "旧版私信已开启，首次连接没有 HTTPS 保护；可在设置 → 账号关闭。" else
+                        "原生私信已关闭，仍可查看本机记录。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (filter != "私信") Text("吧群仅显示本机最近打开的会话。", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (filter == "私信" && chat.privateEnabled && chat.privateSyncedAt > 0) {
+                        Text("上次同步：${chatSyncTime(chat.privateSyncedAt)}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             if(chat.groupsLoading) item {
@@ -101,7 +135,15 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier) {
             }
             if(chat.loading && chat.conversations.isEmpty()) item { LoadingRow("正在同步私信") }
             chat.error?.let { error -> item { ChatError(error,chat::retryRead) } }
-            if(!chat.loading && model.account.loggedIn && visible.isEmpty()) item { EmptyState(if(query.isNotBlank()) "没有匹配的会话" else "这里还没有会话","可使用右上角发起私信或按吧查找吧群。只显示接口返回及本机已保存的消息。") }
+            if (!chat.loading && chat.error == null && model.account.loggedIn && visible.isEmpty()) item {
+                when {
+                    query.isNotBlank() -> EmptyState("没有匹配的会话", "可换个关键词，或清除搜索查看已加载的记录。",
+                        action = "清除搜索", onAction = { query = "" })
+                    filter != "全部" -> EmptyState("没有符合筛选条件的会话", "可切回全部会话。",
+                        action = "查看全部", onAction = { filter = "全部" })
+                    else -> EmptyState("这里还没有会话", "可以用官方私信网页收发消息，或按吧名查找吧群。")
+                }
+            }
             items(visible,key = { it.key }) { c ->
                 var menu by remember { mutableStateOf(false) }
                 Column {

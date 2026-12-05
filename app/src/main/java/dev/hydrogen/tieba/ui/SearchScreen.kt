@@ -3,6 +3,7 @@ package dev.hydrogen.tieba.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -24,29 +25,30 @@ import androidx.compose.ui.unit.dp
 import dev.hydrogen.tieba.data.*
 
 @Composable
-fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Modifier, onImage: (ImageGallery) -> Unit) {
+internal fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Modifier,
+    onImage: (ImageGallery) -> Unit, onBack: () -> Unit) {
     var input by rememberSaveable(state.key) { mutableStateOf(state.query) }
     var kind by rememberSaveable(state.key) { mutableStateOf(state.searchKind) }
     var expandedHistory by rememberSaveable { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    LaunchedEffect(state.query) { input = state.query }
-    LaunchedEffect(state.searchKind) { kind = state.searchKind }
+    val list = key(state.key, state.query, state.searchKind) { rememberLazyListState() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val search: (String) -> Unit = { query -> keyboard?.hide(); model.submitSearch(query, kind) }
+    val search: (String) -> Unit = { query -> keyboard?.hide(); input = query.trim().take(100); model.submitSearch(input, kind) }
     val idle = state.query.isBlank()
     val hasContent = if (idle) model.hotTopics.isNotEmpty() else
         state.results.threads.isNotEmpty() || state.results.forums.isNotEmpty() || state.results.users.isNotEmpty()
     Column(modifier.imePadding()) {
-        ScreenHeading("搜索", model::closePanel)
+        ScreenHeading("搜索", onBack)
         RefreshableList(if (idle) model.hotLoading else state.refreshing,
             { if (idle) model.loadHotTopics() else model.loadPanel(true) }, hasContent = hasContent) {
-            LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
+            LazyColumn(state = list, contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
                 item(key = "search-entry") {
                     GlassPanel(Modifier.padding(horizontal = 14.dp)) {
                         BoxWithConstraints(Modifier.padding(8.dp)) {
                             val wide = maxWidth >= 340.dp
                             @Composable fun Field(modifier: Modifier) {
                                 AppTextField(input, { input = it.take(100) }, modifier = modifier,
+                                    label = { Text("搜索关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     placeholder = { Text("搜索帖子、吧、用户", style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true, leadingIcon = { ThemeIcon(Icons.Outlined.Search, null, Modifier.size(20.dp)) },
@@ -72,8 +74,10 @@ fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Modifier, o
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SearchKind.entries.forEach { scope ->
                             BubbleFilterChip(kind == scope, onClick = {
-                                kind = scope
-                                if (!idle && input.isNotBlank()) search(input)
+                                if (kind != scope) {
+                                    kind = scope
+                                    if (!idle && input.isNotBlank()) search(input)
+                                }
                             }, label = { Text(scope.label) })
                         }
                     }
@@ -83,7 +87,7 @@ fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Modifier, o
                         LayeredInputCard(Modifier.padding(horizontal = 14.dp).padding(bottom = 16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("最近搜索", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                BubbleIconButton(onClick = { confirmClear = true }) {
+                                BubbleIconButton(onClick = { keyboard?.hide(); confirmClear = true }) {
                                     ThemeIcon(Icons.Outlined.DeleteOutline, "清空搜索历史", Modifier.size(18.dp))
                                 }
                             }
@@ -158,22 +162,34 @@ fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Modifier, o
                     item(key = "hot-bottom") { LayeredListPart(last = true) { Spacer(Modifier.height(12.dp)) } }
                 } else {
                     item(key = "results-heading") {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                             Text("“${state.query}”的${state.searchKind.label}结果", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            BubbleTextButton(onClick = { keyboard?.hide(); model.openForum(input.trim().removeSuffix("吧")) }, enabled = input.isNotBlank()) { Text("直达吧") }
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val forum = state.query.removeSuffix("吧").trim()
+                            if (forum.isNotEmpty()) BubbleTextButton(onClick = { keyboard?.hide(); model.openForum(forum) }) { Text("直达吧") }
                         }
                     }
-                    items(state.results.threads, key = { it.id }) { FeedThread(model, it, onImage) }
-                    items(state.results.forums, key = { "${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
-                    items(state.results.users, key = { it.person.id }) { PersonRow(it) { model.openUser(it.person) } }
-                    if (state.loading && (!state.refreshing || !hasContent)) item { LoadingRow("正在搜索贴吧") }
-                    if (state.error != null) item { EmptyState("搜索暂时不可用", state.error, action = "重试", onAction = { model.loadPanel(true) }) }
-                    if (!state.loading && state.error == null && !hasContent) item {
-                        EmptyState("没有找到相关内容", "试试更短的关键词，或切换帖子、吧和用户分类。", icon = Icons.Outlined.Search)
+                    if (state.loading && !hasContent) item(key = "search-loading") { LoadingRow("正在搜索贴吧") }
+                    if (state.error != null) item(key = "search-error") {
+                        if (hasContent) RefreshFailure(state.error, enabled = !state.loading) { model.loadPanel(true) }
+                        else EmptyState("搜索暂时不可用", state.error, action = "重试", onAction = { model.loadPanel(true) })
                     }
-                    if (state.hasMore && !state.loading && state.error == null) {
-                        item { PaginationFooter(false, null, true) { model.loadPanel() } }
+                    items(state.results.threads, key = { "post:${it.id}" }) { FeedThread(model, it, onImage) }
+                    items(state.results.forums, key = { "forum:${it.searchKey()}" }) { ForumRow(it) { model.openForum(it.name) } }
+                    items(state.results.users, key = { "user:${it.person.id}" }) { PersonRow(it) { model.openUser(it.person) } }
+                    if (!state.loading && state.error == null && state.searchAppendError == null && !hasContent && !state.hasMore) item {
+                        EmptyState("没有找到相关内容", "试试更短的关键词，或切换帖子、吧和用户分类。",
+                            icon = Icons.Outlined.Search)
+                    }
+                    if (hasContent || state.hasMore) item(key = "search-footer") {
+                        if (!hasContent && !state.loading && state.searchAppendError == null)
+                            Text("本页没有可显示的结果，可以继续查看下一页。", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                        when {
+                            hasContent && state.loading && !state.refreshing -> PaginationFooter(true, null, true) {}
+                            !state.loading -> PaginationFooter(false, state.searchAppendError, state.hasMore) { model.loadPanel() }
+                        }
                     }
                 }
             }

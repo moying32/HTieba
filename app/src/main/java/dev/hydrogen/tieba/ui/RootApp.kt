@@ -1,6 +1,8 @@
 package dev.hydrogen.tieba.ui
 
 import android.app.Activity
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import android.content.Intent
 import android.provider.Settings
 import android.database.ContentObserver
@@ -11,7 +13,6 @@ import android.os.Looper
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
@@ -19,15 +20,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import dev.hydrogen.tieba.ui.theme.HydrogenTokens
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import dev.hydrogen.tieba.OfficialActivity
@@ -38,10 +39,18 @@ fun HydrogenApp(model: TiebaViewModel) {
     val systemDensity = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(systemDensity.density * model.interfaceScale,
         systemDensity.fontScale * model.textScale / model.interfaceScale),
-        LocalMinimumInteractiveComponentSize provides (48f / model.interfaceScale).dp,
-        LocalTouchTarget provides (48f / model.interfaceScale).dp) {
-    HydrogenTheme(model.theme, model.accentColor, model.visualStyle, model.customTheme, model.appFont, model.glassPalette) {
+        LocalMinimumInteractiveComponentSize provides HydrogenTokens.minimumTarget / model.interfaceScale,
+        LocalTouchTarget provides HydrogenTokens.minimumTarget / model.interfaceScale) {
+    HydrogenTheme(model.theme, model.accentColor, model.visualStyle, model.customTheme, model.glassPalette,
+        scriptFonts = selectScriptFonts(model)) {
         val context = LocalContext.current
+        val accessibility = remember(context) { context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager }
+        var touchExploration by remember(accessibility) { mutableStateOf(accessibility.isTouchExplorationEnabled) }
+        DisposableEffect(accessibility) {
+            val listener = AccessibilityManager.TouchExplorationStateChangeListener { touchExploration = it }
+            accessibility.addTouchExplorationStateChangeListener(listener)
+            onDispose { accessibility.removeTouchExplorationStateChangeListener(listener) }
+        }
         val dark = MaterialTheme.colorScheme.background.luminance() < .5f
         var systemAnimations by remember { mutableStateOf(Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f) }
         DisposableEffect(context) {
@@ -87,28 +96,21 @@ fun HydrogenApp(model: TiebaViewModel) {
             val followingScroll = rememberLazyListState()
             val discoveryScroll = rememberLazyListState()
             val holder = rememberSaveableStateHolder()
-            var navigationVisible by remember { mutableStateOf(true) }
-            var scrollDistance by remember { mutableFloatStateOf(0f) }
             LaunchedEffect(model.account) { model.chats.bind(model.account) }
             val route = model.pageRoute
-            LaunchedEffect(route) { navigationVisible = true; scrollDistance = 0f }
-            val autoHide = model.autoHideNavigation
-            val browsingChromeVisible = route == "tab:Profile" || !autoHide || navigationVisible
-            val hideDistance = with(LocalDensity.current) { 38.dp.toPx() }
-            val restoreDistance = with(LocalDensity.current) { 20.dp.toPx() }
-            val scrollConnection = remember(autoHide, route, hideDistance, restoreDistance) {
-                object : NestedScrollConnection {
-                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                        if (autoHide && source == NestedScrollSource.UserInput) {
-                            if (scrollDistance * available.y < 0) scrollDistance = 0f
-                            scrollDistance += available.y
-                            if (scrollDistance < -hideDistance) navigationVisible = false
-                            if (scrollDistance > restoreDistance) navigationVisible = true
-                        }
-                        return Offset.Zero
-                    }
-                }
+            var navigationFocused by remember { mutableStateOf(false) }
+            val keyboardNavigation = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+            val autoHide = model.autoHideNavigation && !touchExploration && !keyboardNavigation
+            val autoHideBar = autoHide && !navigationFocused
+            // Scroll deltas are physical px. A smaller interface must not make
+            // the same short thumb movement hide/show the bar more eagerly.
+            val hideDistance = with(systemDensity) { NavigationPhysics.HideDistanceDp.dp.toPx() }
+            val restoreDistance = with(systemDensity) { NavigationPhysics.RestoreDistanceDp.dp.toPx() }
+            val scrollConnection = remember(autoHideBar, route, hideDistance, restoreDistance) {
+                NavigationScrollConnection(hideDistance, restoreDistance,
+                    enabled = autoHideBar && route.startsWith("tab:") && route != "tab:Profile")
             }
+            val navigationTransition = updateTransition(route.startsWith("tab:") && scrollConnection.visible, label = "底栏收放")
             val backPreview = rememberBackPreview(
                 enabled = model.reading != null || model.settingsOpen || model.collection != null ||
                     model.panel != null || model.forumOpen || model.tab != HomeTab.Feed,
@@ -122,38 +124,49 @@ fun HydrogenApp(model: TiebaViewModel) {
                         onSave = { model.toggleBookmark(summary) }, onReply = { model.openComposer() },
                         onLike = { model.like(summary) }, busy = model.pending != null, liking = model.pending == "like:${reading.id}:")
                 } else {
-                    AnimatedVisibility(visible = route.startsWith("tab:") && browsingChromeVisible,
+                    navigationTransition.AnimatedVisibility(visible = { it },
                         enter = fadeIn(tween(if (motion) 140 else 0)) + slideInVertically(tween(if (motion) 220 else 0, easing = HydrogenMotion.EaseOut)) { it },
                         exit = fadeOut(tween(if (motion) 120 else 0)) + slideOutVertically(tween(if (motion) 180 else 0, easing = HydrogenMotion.EaseOut)) { it }) {
-                        GlassNavigation(model)
+                        GlassNavigation(model, onFocusChanged = { navigationFocused = it })
                     }
                 }
             }) { padding ->
                 val modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())
-                    .then(if (glassEnabled && route.startsWith("tab:") && browsingChromeVisible)
+                    .then(if (glassEnabled && route.startsWith("tab:") && (navigationTransition.currentState || navigationTransition.targetState))
                         Modifier.captureGlassScene(scene) else Modifier)
                     .themeCanvas().nestedScroll(scrollConnection)
-                val target=PageSnapshot(route,model.reading,model.panel,model.forum,model.feed,model.forumSort,model.pageNavigation)
+                // Do not subscribe the root-tab transition to background forum/reader updates.
+                // Keep the payload on the outgoing page during a real route change.
+                val target = PageSnapshot(route, model.pageNavigation,
+                    reading = if (route.startsWith("thread:")) model.reading else null,
+                    panel = if (route.startsWith("panel:")) model.panel else null,
+                    forum = if (route.startsWith("forum:")) ForumSnapshot(model.feed, model.forumSort) else null)
                 val pageTransition = updateTransition(target, label = "页面路由")
                 val pageContent: @Composable (PageSnapshot, Modifier) -> Unit = { snapshot, pageEffect ->
                     val destination=snapshot.route
                     holder.SaveableStateProvider(destination) {
-                        val screen = Modifier.fillMaxSize().then(backPreview.layer(destination)).themeCanvas().then(pageEffect)
+                        val screen = Modifier.fillMaxSize().then(backPreview.layer(destination)).then(pageEffect).themeCanvas()
                         when {
                             destination.startsWith("thread:") -> {
                                 val id = destination.substringAfter(':')
                                 val reading = snapshot.reading?.takeIf { it.id == id }
-                                if (reading != null) ThreadScreen(model, screen, onImage = { image = it }, state = reading)
+                                if (reading != null) ThreadScreen(model, screen, onImage = { image = it }, state = reading, bottomInset = padding.calculateBottomPadding())
                             }
                             destination == "settings" -> SettingsScreen(model, screen)
                             destination.startsWith("collection:") -> CollectionScreen(model, destination.substringAfter(':'), screen, onImage = { image = it })
                             destination.startsWith("panel:") -> CommunityScreen(model, screen, onImage = { image = it }, state = snapshot.panel)
-                            destination.startsWith("forum:") -> ForumScreen(model, screen, rememberLazyListState(), onSearch = { model.openPanel(PanelKind.Search) }, onImage = { image = it }, feed = snapshot.feed, forumName = snapshot.forum, sort = snapshot.sort, autoHideHeader = autoHide)
+                            destination.startsWith("forum:") -> snapshot.forum?.let { forum ->
+                                ForumScreen(model, screen, rememberLazyListState(), onSearch = { model.openPanel(PanelKind.Search) },
+                                    onImage = { image = it }, feed = forum.feed, forumName = destination.substringAfter(':'),
+                                    sort = forum.sort, autoHideHeader = autoHide)
+                            }
                             destination.startsWith("chat:") -> NativeConversation(model, screen, onImage = { image = it })
-                            destination == "tab:Feed" -> StreamScreen(model, screen, if (model.followingSelected) followingScroll else feedScroll, onSearch = { model.openPanel(PanelKind.Search) }, onImage = { image = it }, autoHideHeader = autoHide)
-                            destination == "tab:Browse" -> DiscoverScreen(model, screen, discoveryScroll, onSearch = { model.openPanel(PanelKind.Search) }, autoHideHeader = autoHide)
-                            destination == "tab:Messages" -> MessagesScreen(model, screen)
-                            else -> ProfileScreen(model, screen)
+                            destination == "tab:Feed" -> StreamScreen(model, screen, if (model.followingSelected) followingScroll else feedScroll,
+                                onSearch = { model.openPanel(PanelKind.Search) }, onImage = { image = it }, bottomPadding = padding, autoHideHeader = autoHide)
+                            destination == "tab:Browse" -> DiscoverScreen(model, screen, discoveryScroll,
+                                onSearch = { model.openPanel(PanelKind.Search) }, bottomPadding = padding, autoHideHeader = autoHide)
+                            destination == "tab:Messages" -> MessagesScreen(model, screen, padding)
+                            else -> ProfileScreen(model, screen, padding)
                         }
                     }
                 }
@@ -171,11 +184,10 @@ fun HydrogenApp(model: TiebaViewModel) {
                                 fadeOut(tween(HydrogenMotion.ExitDuration))).apply { targetContentZIndex = -1f }
                         }
                         else if(primary) {
-                            val direction = tabDirection(initialState.route, targetState.route)
-                            (fadeIn(tween(duration, easing = HydrogenMotion.EaseOut)) +
-                                slideInHorizontally(tween(duration, easing = HydrogenMotion.EaseOut)) { direction * (it / 10) }) togetherWith
-                                (fadeOut(tween(duration, easing = HydrogenMotion.EaseOut)) +
-                                    slideOutHorizontally(tween(duration, easing = HydrogenMotion.EaseOut)) { -direction * (it / 10) })
+                            // Translation is driven on the page's graphics layer; this transition
+                            // owns fade and lifetime, not animated child placement.
+                            fadeIn(tween(duration, easing = HydrogenMotion.EaseOut)) togetherWith
+                                fadeOut(tween(duration, easing = HydrogenMotion.EaseOut))
                         }
                         else {
                             val direction=pageDirection(initialState.route, targetState.route, targetState.navigation)
@@ -183,10 +195,12 @@ fun HydrogenApp(model: TiebaViewModel) {
                                 (fadeOut(tween(HydrogenMotion.ExitDuration)) + slideOutHorizontally(tween(HydrogenMotion.ExitDuration,easing=HydrogenMotion.EaseOut)) { -direction * (it / 24) })
                         }.using(SizeTransform(clip=false,sizeAnimationSpec={ _,_ -> tween(0) }))
                     }) { snapshot ->
-                        val camera = motion && !predictive && pageTransition.currentState.route.startsWith("tab:") &&
+                        val moving = pageTransition.currentState.route != pageTransition.targetState.route || pageTransition.isRunning
+                        val camera = moving && motion && !predictive && pageTransition.currentState.route.startsWith("tab:") &&
                             pageTransition.targetState.route.startsWith("tab:") &&
                             !target.navigation.isBack(pageTransition.currentState.route, target.route)
-                        pageContent(snapshot, cameraMaterial(camera, MaterialTheme.colorScheme.background))
+                        val direction = if (camera) tabDirection(target.navigation.from, target.navigation.to) else 0
+                        pageContent(snapshot, cameraMaterial(direction, MaterialTheme.colorScheme.background))
                     }
             }
             if (model.floor != null) { FloorSheet(model, onImage = { image = it }) }
@@ -204,6 +218,6 @@ fun HydrogenApp(model: TiebaViewModel) {
     }
 }
 
-private data class PageSnapshot(val route: String, val reading: ReadingState?, val panel: PanelState?,
-    val forum: String, val feed: FeedState, val sort: dev.hydrogen.tieba.data.ForumSort,
-    val navigation: PageNavigation)
+private data class PageSnapshot(val route: String, val navigation: PageNavigation,
+    val reading: ReadingState?, val panel: PanelState?, val forum: ForumSnapshot?)
+private data class ForumSnapshot(val feed: FeedState, val sort: dev.hydrogen.tieba.data.ForumSort)

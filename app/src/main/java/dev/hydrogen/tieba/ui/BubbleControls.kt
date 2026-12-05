@@ -116,7 +116,7 @@ internal fun Modifier.insetBubbleBackground(selected: Boolean = false, enabled: 
 internal fun Modifier.postGlassBackground(shape: Shape = MaterialTheme.shapes.medium): Modifier {
     val colors = MaterialTheme.colorScheme
     val style = LocalVisualStyle.current
-    if (style == VisualStyle.Pixel) return pixelSurface(colors.surface, PixelPanelShape)
+    if (style == VisualStyle.Pixel) return pixelSurface(colors.surface, shape)
     val surface = clip(shape).background(colors.surface, shape)
     return when (style) {
         VisualStyle.Claude -> surface.drawWithCache {

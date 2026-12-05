@@ -14,7 +14,6 @@ internal class LiquidRefraction {
         uniform shader backdrop;
         uniform float2 resolution;
         uniform float density;
-        uniform float focus;
         uniform float transparency;
         half4 main(float2 p) {
             float radius = min(resolution.y, resolution.x) * 0.5;
@@ -23,10 +22,8 @@ internal class LiquidRefraction {
             float edge = clamp((radius - length(n)) / max(radius, 1.0), 0.0, 1.0);
             float2 normal = n / max(length(n), 0.001);
             float rim = 1.0 - smoothstep(0.0, 0.55, edge);
-            float2 lens = float2((p.x - focus * resolution.x) / (resolution.x * 0.12), c.y / max(radius, 1.0));
-            float convex = 1.0 - smoothstep(0.1, 1.0, length(lens));
             float bending = mix(0.5, 13.0, transparency * transparency);
-            float2 offset = normal * rim * bending * density + lens * convex * (1.0 + transparency) * density;
+            float2 offset = normal * rim * bending * density;
             float2 uv = clamp(p - offset, float2(0.5), resolution - 0.5);
             half4 color = backdrop.eval(uv);
             color.r = backdrop.eval(clamp(uv + normal * rim * density * (0.18 + 0.62 * transparency), float2(0.5), resolution - 0.5)).r;
@@ -35,10 +32,9 @@ internal class LiquidRefraction {
         }
     """.trimIndent())
 
-    fun effect(width: Float, height: Float, density: Float, focus: Float, transparency: Float): androidx.compose.ui.graphics.RenderEffect {
+    fun effect(width: Float, height: Float, density: Float, transparency: Float): androidx.compose.ui.graphics.RenderEffect {
         shader.setFloatUniform("resolution", width, height)
         shader.setFloatUniform("density", density)
-        shader.setFloatUniform("focus", focus.coerceIn(0f, 1f))
         shader.setFloatUniform("transparency", transparency)
         val blurRadius = glassBlurDp(transparency) * density
         val blur = RenderEffect.createBlurEffect(blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP)

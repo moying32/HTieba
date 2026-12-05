@@ -15,8 +15,11 @@ enum class AppFont(val label: String, val description: String) {
     Theme("跟随主题", "使用当前主题推荐的字体"),
     System("系统默认", "跟随手机系统字体，缺字由系统补全"),
     NotoSans("思源黑体", "清晰中性，适合日常阅读"),
+    SourceHanSerif("思源宋体", "简体中文可变宋体，适合长文阅读"),
     WenKai("霞鹜文楷", "舒展的楷书笔意"),
     XiaoWei("站酷小薇体", "柔和的宋体风格"),
+    Inter("Inter", "紧凑清晰的英文无衬线字体"),
+    Lora("Lora", "适合阅读的英文衬线字体"),
     ;
     companion object { fun fromStored(value: String?) = entries.firstOrNull { it.name == value } ?: Theme }
 }

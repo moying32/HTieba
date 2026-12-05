@@ -1,10 +1,7 @@
 package dev.hydrogen.tieba.ui.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.dp
 import dev.hydrogen.tieba.data.GlassPalette
 import dev.hydrogen.tieba.data.ThemePalette
 import dev.hydrogen.tieba.data.VisualStyle
@@ -13,38 +10,30 @@ internal enum class SurfaceFinish { Liquid, Solid }
 
 internal data class PresetDesign(
     val finish: SurfaceFinish,
-    val control: Int,
-    val field: Int,
-    val card: Int,
-    val panel: Int,
     val light: ThemePalette? = null,
     val dark: ThemePalette? = null,
-    val stepped: Boolean = false,
 ) {
-    val shapes = if (stepped) Shapes(PixelStepShape, PixelStepShape, PixelPanelShape, PixelPanelShape, PixelPanelShape) else Shapes(
-        extraSmall = RoundedCornerShape((field / 2).dp),
-        small = RoundedCornerShape(field.dp),
-        medium = RoundedCornerShape(card.dp),
-        large = RoundedCornerShape(panel.dp),
-        extraLarge = RoundedCornerShape(panel.dp),
-    )
+    val field get() = HydrogenTokens.FieldRadius
+    val card get() = HydrogenTokens.CardRadius
+    val panel get() = HydrogenTokens.PanelRadius
+    val shapes get() = HydrogenTokens.shapes
 }
 
-private val liquid = PresetDesign(SurfaceFinish.Liquid, 24, 18, 24, 36,
+private val liquid = PresetDesign(SurfaceFinish.Liquid,
     light = ThemePalette("#EDF5F6", "#FAFEFF", "#142B31", "#48616A", "#C4DADF"),
     dark = ThemePalette("#101D24", "#1A2B33", "#EBF7F8", "#A8C2C9", "#354D56"))
-private val pixel = PresetDesign(SurfaceFinish.Solid, 10, 12, 16, 19,
+private val pixel = PresetDesign(SurfaceFinish.Solid,
     light = ThemePalette("#F0EFE8", "#FBFAF4", "#282642", "#595773", "#D4D0C5"),
-    dark = ThemePalette("#1D1C29", "#282638", "#F0EDF8", "#BBB5D0", "#454258"), stepped = true)
-private val claude = PresetDesign(SurfaceFinish.Solid, 12, 18, 18, 24,
+    dark = ThemePalette("#1D1C29", "#282638", "#F0EDF8", "#BBB5D0", "#454258"))
+private val claude = PresetDesign(SurfaceFinish.Solid,
     light = ThemePalette("#F5F1E8", "#FEFBF3", "#322A25", "#645850", "#DAD0C1"),
     dark = ThemePalette("#22201D", "#2D2824", "#F2E9DE", "#C1AEA0", "#534840"))
-private val minimal = PresetDesign(SurfaceFinish.Solid, 12, 12, 12, 14,
+private val minimal = PresetDesign(SurfaceFinish.Solid,
     light = ThemePalette("#F7F7F6", "#FFFFFF", "#202326", "#50565C", "#D5D8DB"),
     dark = ThemePalette("#141516", "#1C1E20", "#F0F1F2", "#B3BAC0", "#3F4449"))
 
 internal fun PresetDesign.actionShape(style: VisualStyle): Shape =
-    if (style == VisualStyle.Pixel) PixelStepShape else RoundedCornerShape(control.dp)
+    if (style == VisualStyle.Pixel) PixelStepShape else HydrogenTokens.control
 
 internal val VisualStyle.design: PresetDesign
     get() = when (this) {
