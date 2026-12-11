@@ -97,7 +97,28 @@ private val left = glyph("82 27 8c", "37 d7", "38 d8")
 private val right = glyph("72 d7 7c", "27 c7", "28 c8")
 private val picture = glyph("32 d2 dd 3d 32", "3a 66 a9 b7 da", "a5 b5 a6 b6")
 private val heart = glyph("73 54 33 25 28 7d cd e8 e5 d3 b3 94 73", "6c 8e dc")
+private val filledHeart = glyph("32 62 84 a2 d2 e4 e8 8e 2a 18 14 32", "26 e6", "27 e7", "28 d8", "39 c9", "4a ba", "5b ab", "6c 9c", "7d 8d")
+private val bookmark = glyph("42 c2 cd 88 4d 42")
+private val filledBookmark = glyph("42 c2 cd 88 4d 42", "53 b3", "54 b4", "55 b5", "56 b6", "57 b7", "58 b8", "59 69", "a9 b9")
+private val star = glyph("81 96 e6 a9 bd 8b 4d 69 26 76 81")
+private val moreDots = glyph("37 47 48 38 37", "77 87 88 78 77", "b7 c7 c8 b8 b7")
+private val actionHeart = glyph("32 52 63 74 84 93 a2 c2 d3 d6 c7 b8 a9 9a 8b 7b 6a 59 48 37 26 23 32")
+private val actionBookmark = glyph("42 c2 cc 88 4c 42")
 private val pixelIcons = mapOf(
+    "ActionHeart" to actionHeart,
+    "ActionHeartSelected" to glyph("32 52 63 74 84 93 a2 c2 d3 d6 c7 b8 a9 9a 8b 7b 6a 59 48 37 26 23 32",
+        "23 63", "93 d3", "24 d4", "25 d5", "26 d6", "37 c7", "48 b8", "59 a9", "6a 9a"),
+    "ActionCloudSave" to star,
+    "ActionCloudSaved" to glyph("81 96 e6 a9 bd 8b 4d 69 26 76 81", "84", "75 95", "46 c6", "47 c7", "68 a8", "59 b9", "5a ba", "5b 7b", "9b bb"),
+    "ActionLocalSave" to actionBookmark,
+    "ActionLocalSaved" to glyph("42 c2 cc 88 4c 42", "43 c3", "44 c4", "45 c5", "46 c6", "47 c7", "48 c8",
+        "49 79", "99 c9", "4a 6a", "aa ca", "4b 5b", "bb cb"),
+    "ActionComment" to glyph("42 b2 e5 e9 bc 7c 3e 3b 19 15 42"),
+    "ActionReply" to glyph("53 16 59", "16 a6 d9 dd"),
+    "ActionShare" to glyph("83 89", "54 81 b4", "55 25 2d ed e5 b5"),
+    "ActionSend" to glyph("24 e2 be 78 24", "78 b5"),
+    "ActionMore" to moreDots,
+    "ActionReport" to glyph("32 3e", "33 62 a4 d3 da ab 68 39"),
     "Home" to glyph("17 71 81 e7", "38 3d 6d 68 98 9d cd c8"),
     "Explore" to glyph("51 a1 e5 ea ad 5d 1a 15 51", "b4 99 4b 68 b4", "a5 59"),
     "Add" to glyph("73 7c", "83 8c", "37 c7", "38 c8"),
@@ -121,13 +142,13 @@ private val pixelIcons = mapOf(
     "KeyboardArrowUp" to glyph("3a 85 da", "3b 86 db"),
     "ExpandLess" to glyph("3a 85 da", "3b 86 db"),
     "NorthWest" to glyph("33 93", "33 39", "33 cc", "34 cd"),
-    "MoreHoriz" to glyph("37 47 48 38 37", "77 87 88 78 77", "b7 c7 c8 b8 b7"),
+    "MoreHoriz" to moreDots,
     "FavoriteBorder" to heart,
-    "Favorite" to glyph("32 62 84 a2 d2 e4 e8 8e 2a 18 14 32", "26 e6", "27 e7", "28 d8", "39 c9", "4a ba", "5b ab", "6c 9c", "7d 8d"),
+    "Favorite" to filledHeart,
     "ThumbUp" to glyph("2d 29 49 72 92 95 d5 e7 cd 2d", "4a 4d", "6b bb"),
-    "BookmarkBorder" to glyph("42 c2 cd 88 4d 42"),
-    "Bookmark" to glyph("42 c2 cd 88 4d 42", "53 b3", "54 b4", "55 b5", "56 b6", "57 b7", "58 b8", "59 69", "a9 b9"),
-    "StarOutline" to glyph("81 96 e6 a9 bd 8b 4d 69 26 76 81"),
+    "BookmarkBorder" to bookmark,
+    "Bookmark" to filledBookmark,
+    "StarOutline" to star,
     "Share" to glyph("b2 d2 d4 b4 b2", "27 47 49 29 27", "bb db dd bd bb", "47 b3", "49 bc"),
     "Article" to glyph("32 b2 d4 dd 3d 32", "a2 a5 d5", "57 b7", "59 b9", "5b 9b"),
     "Edit" to glyph("3b b3 c2 e4 d5 5d 3d 3b", "a4 c6"),

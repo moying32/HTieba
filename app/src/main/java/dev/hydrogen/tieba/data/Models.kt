@@ -128,7 +128,8 @@ enum class GlassPalette(val label: String, val accent: String) {
     }
 }
 
-data class ForumItem(val id: String, val name: String, val avatar: String = "", val description: String = "", val signedToday: Boolean? = null)
+data class ForumItem(val id: String, val name: String, val avatar: String = "", val description: String = "", val signedToday: Boolean? = null,
+    val memberLevel: Int? = null, val memberLevelName: String = "")
 data class DiscoveryPage(val followed: List<ForumItem>, val recommended: List<ForumItem>)
 data class StreamPage(val threads: List<ThreadItem>, val page: Int, val hasMore: Boolean, val cursor: String = "")
 
@@ -151,7 +152,10 @@ data class UserProfile(val person: Person, val introduction: String = "", val ge
 data class ForumInfo(val id: String, val name: String, val avatar: String = "", val description: String = "",
     val members: Long? = null, val posts: Long? = null, val threads: Long? = null,
     val level: Int = 0, val levelName: String = "", val experience: Long? = null,
-    val signed: Boolean = false, val managers: List<Person> = emptyList())
+    val signed: Boolean = false, val managers: List<Person> = emptyList(),
+    val sections: List<ForumSection> = emptyList(), val hasBroadcasts: Boolean = false)
+
+data class ForumSection(val id: Int, val type: Int, val name: String)
 data class UserContent(val thread: ThreadItem, val postId: String = "", val text: String = "", val deleted: Boolean = false)
 data class ContentPage(val items: List<UserContent>, val page: Int, val hasMore: Boolean)
 

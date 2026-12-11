@@ -48,7 +48,7 @@ internal object ForumSignParser {
                 if (it.size != value.length()) throw IOException("关注吧列表格式不完整，请重试")
             }
             is JSONObject -> {
-                if (value.length() > 0 && !value.has("non-gconforum") && !value.has("gconforum")) throw IOException("关注吧分组格式暂不支持，尚未开始签到")
+                if (value.length() > 0 && !value.has("non-gconforum") && !value.has("gconforum")) throw IOException("贴吧返回的关注吧分组格式暂不支持")
                 entries(value.opt("non-gconforum")) + entries(value.opt("gconforum"))
             }
             null, JSONObject.NULL -> emptyList()
@@ -58,7 +58,9 @@ internal object ForumSignParser {
         val forums = raw.map {
             ForumItem(CommunityParser.text(it, "id", "forum_id"), CommunityParser.text(it, "name", "forum_name"),
                 IdentityParser.imageUrl(CommunityParser.text(it, "avatar")), CommunityParser.text(it, "slogan", "intro"),
-                signFlag(it))
+                signedToday = signFlag(it),
+                memberLevel = CommunityParser.number(it, "level_id")?.takeIf { level -> level in 1..Int.MAX_VALUE }?.toInt(),
+                memberLevelName = CommunityParser.text(it, "level_name"))
         }
         if (forums.any { it.name.isBlank() }) throw IOException("关注吧信息不完整，请刷新后重试")
         val more = when (data.optString("has_more")) {
@@ -94,10 +96,14 @@ internal suspend fun allFollowedForums(load: suspend (Int) -> FollowedForumPage)
     throw IOException("关注吧列表过长，未能确认读取完整，尚未开始签到")
 }
 
-internal suspend fun TiebaApi.followedForums(uid: String, session: WriteSession? = null): List<ForumItem> = allFollowedForums { page ->
+internal suspend fun TiebaApi.followedForums(uid: String, session: WriteSession? = null): List<ForumItem> =
+    allFollowedForums { page -> followedForumsPage(uid, page, session) }
+
+internal suspend fun TiebaApi.followedForumsPage(uid: String, page: Int, session: WriteSession? = null): FollowedForumPage {
+    require(uid.toLongOrNull()?.let { it > 0 } == true && page >= 1) { "贴吧用户或页码无效" }
     val data = request("/c/f/forum/like", mapOf("friend_uid" to uid, "page_no" to "$page", "page_size" to "50",
         "_client_version" to "22.13.1.1"), authenticated = true, session = session)
-    ForumSignParser.followed(data)
+    return ForumSignParser.followed(data)
 }
 
 internal data class ForumSignReadback(val forums: List<ForumItem>, val error: Exception? = null)

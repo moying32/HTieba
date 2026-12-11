@@ -81,6 +81,7 @@ fun FeedThread(model: TiebaViewModel, thread: ThreadItem, onImage: (dev.hydrogen
         onSave = { model.toggleBookmark(thread) }, onImage = onImage, onLike = { model.like(thread) },
         busy = model.pending != null, liking = model.pending == "like:${thread.id}:", cloudSaving = model.pending == "cloud:${thread.id}",
         onForum = { model.openForum(thread.forum) }, onAuthor = { model.openUser(thread.author) }, onCloud = { model.cloudSave(thread) }, onRemove = onRemove,
+        cloudSaved = model.cloudSaved[thread.id] == true,
         onHide = if (filtering) ({ model.hideThread(thread) }) else null,
         onBlockAuthor = if (filtering && thread.author.id.isNotBlank()) ({ model.blockAuthor(thread.author) }) else null,
         onBlockForum = if (filtering && thread.forum.isNotBlank()) ({ model.blockForum(thread.forum) }) else null,
@@ -353,10 +354,10 @@ fun ProfileScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: Padd
                 if (!a.loggedIn) Button(onClick = model::login, enabled = !a.loading, modifier = Modifier.padding(top = 15.dp).heightIn(min = LocalTouchTarget.current)) { Text("百度账号登录") }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
-                ProfileShortcut(Icons.Outlined.BookmarkBorder, "收藏", Modifier.weight(1f)) { if (model.account.loggedIn) model.openPanel(PanelKind.Cloud) else model.collection = "收藏" }
-                ProfileShortcut(Icons.Outlined.ThumbUp, "点赞", Modifier.weight(1f)) { model.collection = "点赞" }
+                ProfileShortcut(if (model.account.loggedIn) PostActionIcons.CloudSave else PostActionIcons.LocalSave, "收藏", Modifier.weight(1f)) { if (model.account.loggedIn) model.openPanel(PanelKind.Cloud) else model.collection = "收藏" }
+                ProfileShortcut(PostActionIcons.Heart, "点赞", Modifier.weight(1f)) { model.collection = "点赞" }
                 ProfileShortcut(Icons.Outlined.History, "浏览历史", Modifier.weight(1f)) { model.collection = "浏览历史" }
-                ProfileShortcut(Icons.Outlined.ChatBubbleOutline, "我的评论", Modifier.weight(1f)) { model.openPanel(PanelKind.Comments) }
+                ProfileShortcut(PostActionIcons.Comment, "我的评论", Modifier.weight(1f)) { model.openPanel(PanelKind.Comments) }
             }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {

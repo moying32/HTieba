@@ -129,7 +129,7 @@ fun PostImage(url: String, modifier: Modifier = Modifier, contentScale: ContentS
 fun ThreadCard(thread: ThreadItem, saved: Boolean, onOpen: () -> Unit, onSave: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit,
     onLike: (() -> Unit)? = null, busy: Boolean = false, liking: Boolean = false,
     onForum: (() -> Unit)? = null, onAuthor: (() -> Unit)? = null, onCloud: (() -> Unit)? = null,
-    onRemove: (() -> Unit)? = null, cloudSaving: Boolean = false,
+    onRemove: (() -> Unit)? = null, cloudSaving: Boolean = false, cloudSaved: Boolean = false,
     onHide: (() -> Unit)? = null, onBlockAuthor: (() -> Unit)? = null, onBlockForum: (() -> Unit)? = null,
     excerptLines: Int = 2, mediaFraction: Float = 1f, compactHeader: Boolean = false) {
     val style = dev.hydrogen.tieba.ui.theme.LocalVisualStyle.current
@@ -173,7 +173,7 @@ fun ThreadCard(thread: ThreadItem, saved: Boolean, onOpen: () -> Unit, onSave: (
                     }
                 }
                 Box {
-                    CompactBubbleButton(onClick={ menu=true }, shape=CircleShape, contentPadding=PaddingValues(8.dp)) { ThemeIcon(Icons.Outlined.MoreHoriz,"帖子更多操作",Modifier.size(18.dp)) }
+                    CompactBubbleButton(onClick={ menu=true }, shape=CircleShape, contentPadding=PaddingValues(8.dp)) { PostActionIcon(PostActionIcons.More, "帖子更多操作") }
                     BubbleDropdownMenu(menu,{ menu=false }) {
                         BubbleMenuItem(text={ Text(if(saved) "取消本地收藏" else "收藏到本机") },onClick={ menu=false; onSave() })
                         onCloud?.let { BubbleMenuItem(text={ Text("收藏到百度账号") },enabled=!busy,onClick={ menu=false; it() }) }
@@ -232,31 +232,32 @@ fun ThreadCard(thread: ThreadItem, saved: Boolean, onOpen: () -> Unit, onSave: (
                 CompactBubbleButton(onClick=onLike ?: onOpen,enabled=!busy,selected=thread.liked,fill=true,
                     contentPadding=PaddingValues(horizontal=5.dp,vertical=4.dp),modifier=Modifier.weight(1f)
                         .semantics { stateDescription=if(thread.liked) "已点赞" else "未点赞" }) {
-                    if(liking) AppCircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
-                    else PostActionIcon(if(thread.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,if(thread.liked) "取消点赞" else "点赞")
+                    if(liking) AppCircularProgressIndicator(Modifier.size(16.dp).semantics { contentDescription = "正在处理点赞" },strokeWidth=2.dp)
+                    else PostActionIcon(if (thread.liked) PostActionIcons.HeartSelected else PostActionIcons.Heart, if (thread.liked) "取消点赞" else "点赞")
                     Text(if(thread.likesKnown) compactNumber(thread.likes.toLong()) else "—",style=MaterialTheme.typography.labelSmall,
                         maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=5.dp))
                 }
-                CompactBubbleButton(onClick=onCloud ?: onOpen,enabled=!busy,fill=true,
+                CompactBubbleButton(onClick=if (cloudSaved) onOpen else onCloud ?: onOpen,enabled=!busy,selected=cloudSaved,fill=true,
                     contentPadding=PaddingValues(horizontal=5.dp,vertical=4.dp),modifier=Modifier.weight(1f)) {
-                    if(cloudSaving) AppCircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
-                    else PostActionIcon(Icons.Outlined.StarOutline,thread.collections?.let { "收藏到百度账号，收藏数${compactNumber(it)}" } ?: "收藏到百度账号")
+                    if(cloudSaving) AppCircularProgressIndicator(Modifier.size(16.dp).semantics { contentDescription = "正在处理云收藏" },strokeWidth=2.dp)
+                    else PostActionIcon(if (cloudSaved) PostActionIcons.CloudSaved else PostActionIcons.CloudSave,
+                        if (cloudSaved) "已加入百度云收藏，打开帖子" else "收藏到百度账号")
                     thread.collections?.let { count ->
                         Text(compactNumber(count),style=MaterialTheme.typography.labelSmall,
                             maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=5.dp))
                     }
                 }
                 CompactBubbleButton(onClick=onOpen,fill=true,contentPadding=PaddingValues(horizontal=5.dp,vertical=4.dp),modifier=Modifier.weight(1f)) {
-                    PostActionIcon(Icons.Outlined.ChatBubbleOutline,"评论数，打开帖子")
+                    PostActionIcon(PostActionIcons.Comment, "评论数，打开帖子")
                     Text(if(thread.repliesKnown) compactNumber(thread.replies.toLong()) else "—",style=MaterialTheme.typography.labelSmall,
                         maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(start=5.dp))
                 }
                 CompactBubbleButton(onClick=onSave,selected=saved,shape=CircleShape,contentPadding=PaddingValues(actionPadding),
                     modifier=Modifier.semantics { stateDescription=if(saved) "已本地收藏" else "未本地收藏" }) {
-                    PostActionIcon(if(saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,if(saved) "取消本地收藏" else "收藏到本机")
+                    PostActionIcon(if (saved) PostActionIcons.LocalSaved else PostActionIcons.LocalSave, if (saved) "取消本地收藏" else "收藏到本机")
                 }
                 CompactBubbleButton(onClick=share,shape=CircleShape,contentPadding=PaddingValues(actionPadding)) {
-                    ThemeIcon(Icons.Outlined.Share,"转发帖子",Modifier.size(18.dp))
+                    PostActionIcon(PostActionIcons.Share, "分享帖子")
                 }
             }
         }

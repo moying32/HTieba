@@ -33,7 +33,7 @@ internal fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Mo
     var confirmClear by remember { mutableStateOf(false) }
     val list = key(state.key, state.query, state.searchKind) { rememberLazyListState() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val search: (String) -> Unit = { query -> keyboard?.hide(); input = query.trim().take(100); model.submitSearch(input, kind) }
+    val search: (String) -> Unit = { query -> keyboard?.hide(); input = query.trim().take(LinkInputLimit); model.submitSearch(input, kind) }
     val idle = state.query.isBlank()
     val hasContent = if (idle) model.hotTopics.isNotEmpty() else
         state.results.threads.isNotEmpty() || state.results.forums.isNotEmpty() || state.results.users.isNotEmpty()
@@ -47,8 +47,8 @@ internal fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Mo
                         BoxWithConstraints(Modifier.padding(8.dp)) {
                             val wide = maxWidth >= 340.dp
                             @Composable fun Field(modifier: Modifier) {
-                                AppTextField(input, { input = it.take(100) }, modifier = modifier,
-                                    label = { Text("搜索关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                AppTextField(input, { input = it.take(LinkInputLimit) }, modifier = modifier,
+                                    label = { Text("关键词或贴吧链接", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     placeholder = { Text("搜索帖子、吧、用户", style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true, leadingIcon = { ThemeIcon(Icons.Outlined.Search, null, Modifier.size(20.dp)) },

@@ -6,10 +6,9 @@ import dev.hydrogen.tieba.data.SearchPage
 
 internal fun ForumItem.searchKey() = if (id.isBlank()) "name:$name" else "id:$id"
 
-private val threadLink = Regex("""(?:https?://)?tieba\.baidu\.com/p/([0-9]+)(?:[/?#].*)?""")
 internal fun searchThreadTarget(query: String, scope: SearchKind): String? =
-    threadLink.matchEntire(query)?.groupValues?.get(1) ?: query.takeIf {
-        scope == SearchKind.Thread && it.length in 6..20 && it.all { c -> c in '0'..'9' }
+    (parseTiebaLink(query) as? TiebaLink.Thread)?.id ?: query.takeIf {
+        scope == SearchKind.Thread && it.length in 6..19 && it.all { c -> c in '0'..'9' } && (it.toLongOrNull() ?: 0) > 0
     }
 
 /** Keep first position, but upgrade a name-only match when a later page supplies its identity. */

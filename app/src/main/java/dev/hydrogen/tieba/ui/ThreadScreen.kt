@@ -45,6 +45,9 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
     val scroll = key(reading.id) { rememberLazyListState() }
     val context = LocalContext.current
     var more by remember(reading.id) { mutableStateOf(false) }
+    var reportOfficial by rememberSaveable(reading.id) { mutableStateOf(false) }
+    if (reportOfficial) OfficialReportDialog(reading.id, onDismiss = { reportOfficial = false },
+        openWeb = { model.officialThread(reading.id) })
     var jump by rememberSaveable(reading.id) { mutableStateOf(false) }
     var pageText by rememberSaveable(reading.id) { mutableStateOf("") }
     var consumedPositionRequest by rememberSaveable(reading.id) { mutableLongStateOf(0) }
@@ -111,12 +114,12 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                     style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Box {
-                DetailIconButton(Icons.Outlined.MoreHoriz, "帖子选项", onClick = { more = true })
+                DetailIconButton(PostActionIcons.More, "帖子选项", onClick = { more = true })
                 BubbleDropdownMenu(more, { more = false }) {
                     BubbleMenuItem(text = { Text(if (reading.onlyAuthor) "查看全部楼层" else "只看楼主") }, onClick = { more = false; model.toggleOnlyAuthor() })
                     BubbleMenuItem(text = { Text("跳转到页码") }, onClick = { more = false; pageText = ""; jump = true })
                     BubbleMenuItem(text = { Text("刷新帖子") }, enabled = !reading.loading, onClick = { more = false; model.loadReplies(true) })
-                    BubbleMenuItem(text = { Text("分享帖子") }, onClick = {
+                    BubbleMenuItem(text = { Text("分享帖子") }, leadingIcon = { PostActionIcon(PostActionIcons.Share, null) }, onClick = {
                         more = false
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -124,6 +127,9 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                         }
                         context.startActivity(Intent.createChooser(intent, "分享帖子"))
                     })
+                    if (dev.hydrogen.tieba.data.validCommunityUid(reading.id)) {
+                        BubbleMenuItem(text = { Text("到百度贴吧举报") }, leadingIcon = { PostActionIcon(PostActionIcons.Report, null) }, onClick = { more = false; reportOfficial = true })
+                    }
                     if (reading.id.isNotBlank()) {
                         val hidden = reading.id.trim() in model.contentFilters.threads
                         BubbleMenuItem(text = { Text(if (hidden) "取消隐藏此帖" else "在本机列表隐藏此帖") }, onClick = {
@@ -131,7 +137,9 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                             if (hidden) model.restoreHiddenThread(reading.id) else model.hideThread(reading.id, title)
                         })
                     }
-                    BubbleMenuItem(text = { Text(if (model.cloudSaved[reading.id] == true) "移出百度云收藏" else "收藏到百度账号") },
+                    val cloudSaved = model.cloudSaved[reading.id] == true
+                    BubbleMenuItem(text = { Text(if (cloudSaved) "移出百度云收藏" else "收藏到百度账号") },
+                        leadingIcon = { PostActionIcon(if (cloudSaved) PostActionIcons.CloudSaved else PostActionIcons.CloudSave, null) },
                         enabled = model.pending == null && reading.summary != null, onClick = {
                             more = false; reading.summary?.let { model.cloudSave(it, model.cloudSaved[it.id] == true) }
                         })
@@ -255,9 +263,9 @@ fun ReadingActions(thread: ThreadItem, saved: Boolean, onSave: () -> Unit, onRep
             val replyWidth = with(density) { (Design.controlLabel.size * 3).sp.toDp() } + Design.space24
             val canShareRow = maxWidth >= target * 2 + replyWidth + Design.space8
             val secondary: @Composable () -> Unit = {
-                DetailIconButton(if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                DetailIconButton(if (saved) PostActionIcons.LocalSaved else PostActionIcons.LocalSave,
                     if (saved) "取消本地收藏" else "收藏到本机", onSave, selected = saved)
-                DetailIconButton(if (thread.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                DetailIconButton(if (thread.liked) PostActionIcons.HeartSelected else PostActionIcons.Heart,
                     buildString {
                         append(if (thread.liked) "取消帖子点赞" else "给帖子点赞")
                         if (thread.likesKnown && thread.likes > 0) append("，${compactNumber(thread.likes.toLong())} 个赞")

@@ -14,14 +14,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        intent.dataString?.let(model::navigateInput)
+        openIncomingLink(intent)
         setContent { HydrogenApp(model) }
         model.updates.onLaunch()
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.dataString?.let(model::navigateInput)
+        openIncomingLink(intent)
+    }
+    private fun openIncomingLink(intent: Intent) {
+        val text = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> if (intent.type == "text/plain") {
+                intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+            } else null
+            else -> null
+        }
+        if (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_SEND) model.openSharedLink(text?.toString().orEmpty())
     }
     override fun onResume() {
         super.onResume()

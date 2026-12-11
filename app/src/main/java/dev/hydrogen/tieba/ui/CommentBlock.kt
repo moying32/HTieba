@@ -93,7 +93,7 @@ internal fun CommentBlock(
     }
     val more: @Composable () -> Unit = {
         Box {
-            DetailIconButton(Icons.Outlined.MoreHoriz, if (root) "主帖更多操作" else "${post.floorLabel ?: username}更多操作",
+            DetailIconButton(PostActionIcons.More, if (root) "主帖更多操作" else "${post.floorLabel ?: username}更多操作",
                 onClick = { menu = true })
             BubbleDropdownMenu(menu, { menu = false }) {
                 BubbleMenuItem(text = { Text("复制正文") }, enabled = post.copyableText().isNotBlank(), onClick = {
@@ -104,11 +104,11 @@ internal fun CommentBlock(
         }
     }
     val actions: @Composable () -> Unit = {
-        DetailIconButton(Icons.Outlined.ChatBubbleOutline, if (root) "回复主帖" else "回复${post.floorLabel ?: username}",
+        DetailIconButton(PostActionIcons.Reply, if (root) "回复主帖" else "回复${post.floorLabel ?: username}",
             onClick = onReply, enabled = !busy)
         val label = if (post.liked) "取消点赞" else "点赞"
         val likes = if (post.likes > 0) compactNumber(post.likes.toLong()) else null
-        DetailIconButton(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+        DetailIconButton(if (post.liked) PostActionIcons.HeartSelected else PostActionIcons.Heart,
             listOfNotNull(label, likes?.let { "$it 个赞" }).joinToString("，"), onClick = onLike,
             enabled = !busy, selected = post.liked, busy = liking)
     }
@@ -200,13 +200,15 @@ internal fun DetailIconButton(icon: androidx.compose.ui.graphics.vector.ImageVec
     // Use real target bounds instead of invisible hit slop. Counts do not shrink or crowd adjacent actions.
     Box(Modifier.sizeIn(minWidth = LocalTouchTarget.current, minHeight = LocalTouchTarget.current)
         .clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .then(if (busy) Modifier.semantics { stateDescription = "处理中" } else Modifier),
+        .then(if (busy || selected) Modifier.semantics {
+            stateDescription = if (busy) "处理中" else if (icon == PostActionIcons.LocalSaved) "已本地收藏" else "已点赞"
+        } else Modifier),
         contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Design.space4),
             modifier = Modifier.padding(horizontal = Design.space8)) {
             if (busy) Box(Modifier.size(Design.actionIcon).semantics { contentDescription = label },
                 contentAlignment = Alignment.Center) { AppCircularProgressIndicator(Modifier.size(Design.space16), strokeWidth = 2.dp) }
-            else ThemeIcon(icon, label, Modifier.size(Design.actionIcon), tint = if (enabled) tint else tint.copy(alpha = .55f))
+            else PostActionIcon(icon, label, tint = if (enabled) tint else tint.copy(alpha = .55f))
         }
     }
 }
@@ -264,7 +266,7 @@ private fun PostBody(post: PostItem, root: Boolean, nested: Boolean, largeText: 
                             p.emoji.isNotBlank() -> appendInlineContent("emoji-$begin-$offset", p.text)
                             p.mention != null -> withLink(LinkAnnotation.Clickable("user-$begin-$offset", linkStyle) { onUser(p.mention) }) { append(p.text) }
                             p.link.isNotBlank() -> withLink(LinkAnnotation.Clickable("link-$begin-$offset", linkStyle) {
-                                if (Regex("https://tieba\\.baidu\\.com/p/\\d+").containsMatchIn(p.link)) onThreadLink(p.link)
+                                if (parseTiebaLink(p.link) is TiebaLink.Thread) onThreadLink(p.link)
                                 else if (p.link.startsWith("https://")) runCatching { uriHandler.openUri(p.link) }
                             }) { append(p.text.ifBlank { p.link }) }
                             else -> append(p.text)

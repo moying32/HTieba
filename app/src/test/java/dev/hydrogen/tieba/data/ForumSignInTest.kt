@@ -8,6 +8,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ForumSignInTest {
+    @Test fun followedForumsKeepOnlyReportedMemberLevels() {
+        val data = org.json.JSONObject("""{"forum_list":{"non-gconforum":[{"id":1,"name":"甲","level_id":8,"level_name":"吧友"}],"gconforum":[{"id":2,"name":"乙"}]},"has_more":"1"}""")
+        val result = ForumSignParser.followed(data)
+        assertEquals(listOf(8, null), result.forums.map { it.memberLevel })
+        assertEquals("吧友", result.forums.first().memberLevelName)
+        assertTrue(result.hasMore)
+    }
+
     private fun forum(id: Int) = ForumItem("$id", "吧名$id")
 
     @Test fun parsesBothFollowGroupsWithoutDroppingCommonForums() {

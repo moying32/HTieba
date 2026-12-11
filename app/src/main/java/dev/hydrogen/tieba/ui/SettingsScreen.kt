@@ -66,11 +66,12 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
             "fonts" -> FontSettings(model) { back() }
             "themes" -> ThemeManager(model, { back() }, { openPage("guide") })
             "guide" -> ThemeGuide(model) { back() }
-            "filters" -> ContentFilterSettings(model) { back() }
+            "filters", "privacy-filters" -> ContentFilterSettings(model) { back() }
+            "cloud-blacklist" -> CloudBlacklistSettings(model) { back() }
             else -> Column(Modifier.fillMaxSize()) {
                 val title = when (page) {
                     "appearance" -> "外观与主题"; "size" -> "字体与界面"; "media" -> "阅读与媒体"
-                    "interaction" -> "交互与动效"; "account" -> "账号"; "about" -> "关于氢贴吧"; "updates", "about-updates" -> "软件更新"; else -> "设置"
+                    "interaction" -> "交互与动效"; "privacy" -> "社区与隐私"; "account" -> "账号"; "about" -> "关于氢贴吧"; "updates", "about-updates" -> "软件更新"; else -> "设置"
                 }
                 ScreenHeading(title, onBack = { if (page == null) model.settingsOpen = false else back() })
                 key(page) {
@@ -81,6 +82,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             SettingsEntry("字体与界面", "字体、字号与界面 50–150%") { openPage("size") }
                             SettingsEntry("阅读与媒体", "图片精度、徽章、内容过滤与缓存") { openPage("media") }
                             SettingsEntry("交互与动效", "玻璃效果、减弱动效、导航") { openPage("interaction") }
+                            SettingsEntry("社区与隐私", "本机内容过滤、百度云黑名单、互动通知入口") { openPage("privacy") }
                             SettingsEntry("账号", model.account.name.ifBlank { "登录百度账号" }) { openPage("account") }
                             SettingsEntry("关于氢贴吧", "版本与内容来源") { openPage("about") }
                             SettingsEntry("检查更新", "当前 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME} · 启动时自动检查") { openPage("updates") }
@@ -154,6 +156,20 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             PreferenceSwitch("显示装饰徽章", "控制等级旁的图片标识；保留吧内等级与吧务身份", model.showDecorativeBadges, model::changeDecorativeBadges)
                             SettingsEntry("本机内容过滤", "管理屏蔽作者、贴吧与隐藏帖子") { openPage("filters") }
                             CachePreferences()
+                        }
+                        "privacy" -> {
+                            SettingsEntry("本机内容过滤", "管理这台设备上隐藏的帖子与屏蔽规则") { openPage("privacy-filters") }
+                            SettingsEntry("百度云黑名单", "按当前百度账号管理关注、互动和私信限制") { openPage("cloud-blacklist") }
+                            SectionLabel("消息首页入口")
+                            val visible = model.visibleNotices
+                            dev.hydrogen.tieba.data.NoticeKind.entries.forEach { kind ->
+                                PreferenceSwitch(kind.label, "控制此类别在消息首页的入口", kind in visible) {
+                                    model.changeNoticeVisibility(kind, it)
+                                }
+                            }
+                            Text("仅调整氢贴吧内的入口。百度账号的通知和系统推送设置不受影响。",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
                         }
                         "interaction" -> {
                             PreferenceSwitch("显示玻璃效果", "在玻璃主题中启用背景采样", model.richEffects, model::changeRichEffects)

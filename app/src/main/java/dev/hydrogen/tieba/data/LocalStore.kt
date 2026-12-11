@@ -10,6 +10,27 @@ internal const val DEFAULT_INTERFACE_SCALE = .75f
 
 class LocalStore(context: Context) {
     private val preferences = context.getSharedPreferences("reading", Context.MODE_PRIVATE)
+    internal fun visibleNotices(owner: String): Set<NoticeKind> = NoticeKind.entries.filterTo(linkedSetOf()) {
+        preferences.getBoolean("notice_home:$owner:${it.name}", true)
+    }
+    internal fun lastNoticeKind(owner: String): NoticeKind? = NoticeKind.entries.firstOrNull {
+        it.name == preferences.getString("notice_selected:$owner", null)
+    }
+    internal fun setLastNoticeKind(owner: String, kind: NoticeKind) {
+        preferences.edit().putString("notice_selected:$owner", kind.name).apply()
+    }
+    internal fun setNoticeVisible(owner: String, kind: NoticeKind, visible: Boolean) {
+        preferences.edit().putBoolean("notice_home:$owner:${kind.name}", visible).apply()
+    }
+    internal fun pendingBlacklist(owner: String): PendingBlacklistChange? =
+        PendingBlacklistChange.decode(preferences.getString("pending_blacklist:$owner", "").orEmpty())
+    internal suspend fun persistBlacklistChange(owner: String, change: PendingBlacklistChange?): Boolean = withContext(Dispatchers.IO) {
+        preferences.edit().apply {
+            if (change == null) remove("pending_blacklist:$owner")
+            else putString("pending_blacklist:$owner", change.encode())
+        }.commit()
+    }
+
     var contentFilters: ContentFilters
         get() = ContentFilters.decode(preferences.getString("content_filters", "{}").orEmpty())
         set(value) { preferences.edit().putString("content_filters", value.encode()).apply() }

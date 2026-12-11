@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -50,8 +51,13 @@ import androidx.lifecycle.repeatOnLifecycle
 @Composable
 internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPadding: PaddingValues) {
     val chat = model.chats
-    var filter by rememberSaveable { mutableStateOf("全部") }; var query by rememberSaveable { mutableStateOf("") }
-    var newPrivate by rememberSaveable { mutableStateOf(false) }
+    val owner = model.account.uid
+    val kind = model.selectedInboxKind
+    val listStates = rememberSaveableStateHolder()
+    var showConversations by rememberSaveable(owner) { mutableStateOf(false) }
+    var filter by rememberSaveable(owner) { mutableStateOf("全部") }
+    var query by rememberSaveable(owner) { mutableStateOf("") }
+    var newPrivate by rememberSaveable(owner) { mutableStateOf(false) }
     val directoryOpen = chat.directoryVisible
     DisposableEffect(directoryOpen) { onDispose { if(directoryOpen) chat.cancelDirectory() } }
     val lifecycle = LocalLifecycleOwner.current
@@ -62,32 +68,28 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
             finally { chat.pauseReads(null) }
         }
     }
+    val conversations = showConversations || kind == null
+    BackHandler(enabled = showConversations && kind != null && model.pageRoute == "tab:Messages") {
+        showConversations = false
+    }
     Column(modifier) {
-        ScreenHeading("消息")
-        LazyColumn(Modifier.weight(1f), contentPadding = tabContentPadding(bottomPadding)) {
-            item("activity") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("互动通知", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(Triple(NoticeKind.Reply, Icons.Outlined.ChatBubbleOutline, "回复"),
-                            Triple(NoticeKind.At, Icons.Outlined.AlternateEmail, "@我"),
-                            Triple(NoticeKind.Like, Icons.Outlined.FavoriteBorder, "点赞")).forEach { (kind, icon, label) ->
-                            CompactBubbleButton(onClick = { model.openPanel(PanelKind.Notices, notice = kind) },
-                                modifier = Modifier.weight(1f), fill = true, visualMinHeight = 64.dp,
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    ThemeIcon(icon, null, Modifier.size(20.dp))
-                                    Text(label, style = MaterialTheme.typography.labelLarge,
-                                        modifier = if (kind == NoticeKind.At) Modifier.semantics { contentDescription = "提到我的消息" } else Modifier)
-                                }
-                            }
-                        }
-                    }
+        ScreenHeading(if (conversations) "会话" else "消息", onBack = if (conversations && kind != null) ({ showConversations = false }) else null, actions = {
+            if (!conversations) BubbleTextButton(onClick = { showConversations = true }) { Text("会话") }
+        })
+        if (!conversations) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                model.visibleNotices.forEach { category ->
+                    BubbleFilterChip(kind == category, { model.selectInboxKind(category) }, { Text(category.label) })
                 }
+                if (model.account.loggedIn) BubbleIconButton(onClick = { model.loadInbox(kind, refresh = true) },
+                    enabled = model.inboxPage(kind)?.loading != true) { ThemeIcon(Icons.Outlined.Refresh, "刷新通知") }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            listStates.SaveableStateProvider("$owner:${kind.name}") { InboxNotices(model, kind, bottomPadding) }
+        } else LazyColumn(Modifier.weight(1f), contentPadding = tabContentPadding(bottomPadding)) {
             item("conversations") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Text("会话", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BubbleOutlinedButton(onClick = model::openPrivateMessages) { Text("打开官方私信网页") }
@@ -281,7 +283,7 @@ private fun NativeConversationContent(model: TiebaViewModel, modifier: Modifier,
                 BubbleIconButton(onClick = { val text = visible.filter { "${it.senderId}:${it.id}" in selected }.joinToString("\n") { "${it.person.name}：${GroupChatRules.preview(it)}" }; scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("聊天消息",text))) }; selected = emptySet() }) { ThemeIcon(Icons.Outlined.ContentCopy,"复制选中消息") }
                 BubbleIconButton(onClick = { selected = emptySet() }) { ThemeIcon(Icons.Outlined.Close,"取消多选") }
             } else { BubbleIconButton(onClick = { search = !search }) { ThemeIcon(Icons.Outlined.Search,"搜索已加载消息") }
-                BubbleIconButton(onClick = { info = true }) { ThemeIcon(Icons.Outlined.MoreHoriz,if(c.room == null) "会话资料" else "群资料") } }
+                BubbleIconButton(onClick = { info = true }) { PostActionIcon(PostActionIcons.More, if(c.room == null) "会话资料" else "群资料") } }
         }
         if(search) Row(Modifier.padding(horizontal = 12.dp),verticalAlignment = Alignment.CenterVertically) {
             AppTextField(query,{ query = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("搜索已加载消息") })
@@ -332,7 +334,7 @@ private fun NativeConversationContent(model: TiebaViewModel, modifier: Modifier,
                     AppTextField(c.draft, chat::draft, Modifier.weight(1f), maxLines = 5,
                         placeholder = { Text("写消息…") })
                     BubbleIconButton(onClick = { chat.send(quote) { if(quoteId == quote?.id) quoteId = null } },enabled = c.draft.isNotBlank() && c.draft.length <= 2000 && !chat.sending && !chat.actionBusy && !chat.uncertain && restriction == null && model.account.loggedIn && (c.room != null || (PrivateChatConnection.ENABLED && chat.privateEnabled))) {
-                        if(chat.sending) AppCircularProgressIndicator(Modifier.size(18.dp),strokeWidth = 2.dp) else ThemeIcon(Icons.AutoMirrored.Outlined.Send,"发送消息",Modifier.size(20.dp))
+                        if(chat.sending) AppCircularProgressIndicator(Modifier.size(18.dp),strokeWidth = 2.dp) else PostActionIcon(PostActionIcons.Send, "发送消息")
                     }
                 }
             }
@@ -389,7 +391,7 @@ private fun MessageRow(message: ChatMessage, own: Boolean, query: String, saved:
             if(!message.revoked && message.image.isNotBlank()) AsyncImage(imageLoader = LocalAppImageLoader.current, model = message.image, contentDescription = "消息图片",modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onImage))
             if(!message.revoked && message.link.isNotBlank()) BubbleTextButton(onClick = onLink) { Text("查看帖子",style = MaterialTheme.typography.labelMedium) }
             if(!message.revoked && message.text.isBlank() && message.image.isBlank() && message.link.isBlank()) Text("[暂不支持的消息类型 ${message.type}]",style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) { if(saved) ThemeIcon(Icons.Outlined.BookmarkBorder,"已收藏到本机",Modifier.size(11.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(4.dp)) { if(saved) ThemeIcon(PostActionIcons.LocalSaved,"已收藏到本机",Modifier.size(11.dp), pixelEmphasis = true)
                 Text(chatClock(message.time) + if(own && message.id.startsWith("ack:")) " · 已提交，待历史确认" else "",style = MaterialTheme.typography.labelSmall,color = MaterialTheme.colorScheme.onSurfaceVariant) }
             BubbleDropdownMenu(menu,{ menu = false }) {
                 BubbleMenuItem({ Text("回复") },{ menu = false; onReply() },enabled = !message.revoked)

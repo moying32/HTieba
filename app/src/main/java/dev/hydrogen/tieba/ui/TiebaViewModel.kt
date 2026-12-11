@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -71,15 +72,22 @@ data class ComposerState(
 }
 
 enum class PanelKind(val label: String) { Threads("我的帖子"), Comments("我的评论"), Cloud("云收藏"),
-    People("关注"), Fans("粉丝"), User("用户主页"), Forums("管理我的吧"), EditProfile("编辑资料"), Search("搜索"), Notices("消息"), Publish("发布帖子") }
+    People("关注"), Fans("粉丝"), User("用户主页"), Forums("管理我的吧"), EditProfile("编辑资料"), Search("搜索"), Publish("发布帖子") }
 data class PanelState(val key: Long, val kind: PanelKind, val uid: String = "", val loading: Boolean = true,
     val error: String? = null, val page: Int = 0, val hasMore: Boolean = false, val items: List<UserContent> = emptyList(),
     val people: List<UserProfile> = emptyList(), val profile: UserProfile? = null, val forums: List<ForumItem> = emptyList(),
     val query: String = "", val searchKind: SearchKind = SearchKind.Thread, val results: SearchPage = SearchPage(),
-    val noticeKind: NoticeKind = NoticeKind.Reply, val notices: List<Notice> = emptyList(), val cursor: String = "0",
+    val profileSection: ProfileSection = ProfileSection.Threads,
     val refreshing: Boolean = false, val appendFailed: Boolean = false, val searchAppendError: String? = null)
+enum class ProfileSection(val label: String) { Threads("帖子"), Replies("回复"), Forums("关注的吧") }
+
+internal data class InboxPage(val items: List<Notice> = emptyList(), val page: Int = 0,
+    val hasMore: Boolean = false, val cursor: String = "0", val loading: Boolean = false,
+    val refreshing: Boolean = false, val error: String? = null, val appendFailed: Boolean = false)
+
 private data class SurfaceReturn(val forScreen: String, val tab: HomeTab, val panel: PanelState?, val reading: ReadingState?,
-    val forum: String, val forumOpen: Boolean, val feed: FeedState, val collection: String?, val sort: ForumSort, val nativeChat: String?)
+    val forum: String, val forumOpen: Boolean, val feed: FeedState, val collection: String?, val sort: ForumSort, val nativeChat: String?,
+    val forumExtras: ForumExtrasSession?)
 
 internal data class FontSettingsFeedback(val text: String, val isError: Boolean = false)
 
@@ -133,6 +141,77 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         messages.tryEmit("已取消隐藏 $count 篇帖子")
     }
     private val api = TiebaApi(store.installationId)
+    internal val privacy = PrivacyController(store, api, viewModelScope) { account.takeIf { it.loggedIn }?.uid }
+    private var noticePreferenceRevision by mutableIntStateOf(0)
+    internal val visibleNotices: Set<NoticeKind>
+        get() = visibleNoticeCache.value
+    private val visibleNoticeCache = androidx.compose.runtime.derivedStateOf {
+        noticePreferenceRevision
+        store.visibleNotices(account.uid.ifBlank { "guest" })
+    }
+    internal fun changeNoticeVisibility(kind: NoticeKind, visible: Boolean) {
+        store.setNoticeVisible(account.uid.ifBlank { "guest" }, kind, visible)
+        noticePreferenceRevision++
+    }
+    private var inboxOwner by mutableStateOf("")
+    private var inboxSelection by mutableStateOf<NoticeKind?>(null)
+    private val inboxPages = mutableStateMapOf<NoticeKind, InboxPage>()
+    private val inboxJobs = mutableMapOf<NoticeKind, Job>()
+    internal val selectedInboxKind: NoticeKind?
+        get() = inboxSelection.takeIf { inboxOwner == account.uid && it in visibleNotices }
+            ?: store.lastNoticeKind(account.uid).takeIf { it in visibleNotices } ?: visibleNotices.firstOrNull()
+
+    internal fun inboxPage(kind: NoticeKind): InboxPage? = inboxPages[kind].takeIf { inboxOwner == account.uid }
+
+    internal fun selectInboxKind(kind: NoticeKind) {
+        if (kind !in visibleNotices) return
+        prepareInbox(account.uid)
+        inboxSelection = kind
+        store.setLastNoticeKind(account.uid, kind)
+    }
+
+    private fun prepareInbox(owner: String) {
+        if (inboxOwner == owner) return
+        inboxJobs.values.forEach { it.cancel() }
+        inboxJobs.clear()
+        inboxPages.clear()
+        inboxSelection = null
+        inboxOwner = owner
+    }
+
+    internal fun loadInbox(kind: NoticeKind, refresh: Boolean) {
+        val owner = account.uid
+        if (!account.loggedIn || kind !in visibleNotices) return
+        prepareInbox(owner)
+        val before = inboxPages[kind] ?: InboxPage()
+        if (before.loading || (!refresh && !before.hasMore)) return
+        val number = if (refresh) 1 else before.page + 1
+        inboxPages[kind] = before.copy(loading = true, refreshing = refresh && before.page > 0, error = null)
+        inboxJobs[kind] = viewModelScope.launch {
+            try {
+                val result = api.notices(kind, number, if (refresh) "0" else before.cursor)
+                val merged = ((if (refresh) emptyList() else before.items) + result.items).distinctBy(Notice::inboxKey)
+                if (isActive && account.uid == owner && inboxOwner == owner) inboxPages[kind] = InboxPage(
+                    merged, number, result.hasMore && (refresh || merged.size > before.items.size || result.cursor != before.cursor), result.cursor)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (isActive && account.uid == owner && inboxOwner == owner) {
+                    inboxPages[kind] = before.copy(error = friendly(error), appendFailed = !refresh)
+                    expireIfNeeded(error)
+                }
+            }
+        }
+    }
+
+    internal suspend fun forumSectionPage(id: String, name: String, section: ForumSection, page: Int) =
+        api.forumSection(id, name, section, page)
+    internal suspend fun forumBroadcasts(id: String, owner: String, before: Long) =
+        api.forumBroadcasts(id, api.verifiedSession(owner), before)
+    fun officialForum(name: String) {
+        if (name.isNotBlank()) webUrl = Uri.parse("https://tieba.baidu.com/f").buildUpon()
+            .appendQueryParameter("kw", name).build().toString()
+    }
     internal val chats = ChatController(store, api, viewModelScope)
     internal val publishingForums = PublishingForumController(viewModelScope,
         { query, page -> api.search(query, SearchKind.Forum, page) }, { uid -> api.followedForums(uid) })
@@ -192,7 +271,28 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var forumSort by mutableStateOf(ForumSort.Reply)
         private set
-    var forumInfoOpen by mutableStateOf(false)
+    private var forumInfoVisible by mutableStateOf(false)
+    var forumInfoOpen: Boolean
+        get() = forumInfoVisible
+        set(open) {
+            forumInfoVisible = open
+            if (!open) dismissForumExtras()
+        }
+    private var forumExtrasSession by mutableStateOf<ForumExtrasSession?>(null)
+    private val forumExtrasOwner: String? get() = account.uid.takeIf { account.loggedIn }
+    internal val forumExtras: ForumExtrasSession?
+        get() = forumExtrasSession?.takeIf { it.owner == forumExtrasOwner }
+
+    internal fun openForumExtras(info: ForumInfo, section: ForumSection?) {
+        if (!forumInfoOpen || !validCommunityUid(info.id) || feed.info?.id != info.id) return
+        forumExtrasSession = ForumExtrasSession(info, section, forumExtrasOwner)
+    }
+
+    internal fun dismissForumExtras() { forumExtrasSession = null }
+
+    internal fun openForumExtraThread(session: ForumExtrasSession, id: String) {
+        if (forumInfoOpen && forumExtras === session && validCommunityUid(id)) openThread(id, null, session)
+    }
     var searchHistory by mutableStateOf(store.searchHistory())
         private set
     var hotTopics by mutableStateOf<List<HotTopic>>(emptyList())
@@ -447,7 +547,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun navigateTab(value: HomeTab) = navigate(PageAction.Tab) {
         if (value == HomeTab.Compose) { openPublishing(); return }
         panelJob?.cancel()
-        settingsOpen = false; collection = null; forumOpen = false; panel = null; returns = emptyList()
+        settingsOpen = false; collection = null; forumOpen = false; forumInfoOpen = false; panel = null; returns = emptyList()
         tab = value
         if (value == HomeTab.Browse) requestDiscovery(manual = false)
     }
@@ -529,15 +629,24 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         loadDiscovery()
     }
 
+    private fun openTiebaLink(link: TiebaLink) {
+        webUrl = null
+        when (link) {
+            is TiebaLink.Thread -> if (reading?.id != link.id) openThread(link.id)
+            is TiebaLink.Forum -> if (!forumOpen || forum != link.name || reading != null || panel != null) openForum(link.name)
+        }
+    }
+
+    internal fun openSharedLink(input: String) {
+        val link = parseTiebaLink(input)
+        if (link == null) messages.tryEmit("未找到可打开的贴吧帖子或吧链接") else openTiebaLink(link)
+    }
+
     fun navigateInput(input: String) {
         val value = input.trim()
         if (value.isEmpty()) return
-        val uri = runCatching { Uri.parse(value) }.getOrNull()
-        val forumLink = if (uri?.host == "tieba.baidu.com" && uri.path == "/f") uri.getQueryParameter("kw") else null
-        if (!forumLink.isNullOrBlank()) { webUrl = null; openForum(forumLink); return }
-        val id = Regex("(?:https?://)?tieba\\.baidu\\.com/p/(\\d+)").find(value)?.groupValues?.get(1)
-            ?: value.takeIf { it.length in 6..20 && it.all(Char::isDigit) }
-        if (id != null) { webUrl = null; openThread(id); return }
+        parseTiebaLink(value)?.let { openTiebaLink(it); return }
+        searchThreadTarget(value, SearchKind.Thread)?.let { openTiebaLink(TiebaLink.Thread(it)); return }
         if (value.contains("://")) { messages.tryEmit("请输入吧名或贴吧帖子链接"); return }
         openForum(value.removeSuffix("吧").ifBlank { value })
     }
@@ -589,9 +698,12 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openThread(id: String, summary: ThreadItem? = null) = navigate(PageAction.Open) {
+    fun openThread(id: String, summary: ThreadItem? = null) = openThread(id, summary, null)
+
+    private fun openThread(id: String, summary: ThreadItem?, fromExtras: ForumExtrasSession?) = navigate(PageAction.Open) {
         if (reading?.id == id) return@navigate
-        rememberSurface("thread")
+        rememberSurface("thread", fromExtras)
+        if (fromExtras != null) forumInfoOpen = false
         closeFloor()
         readingJob?.cancel()
         reading = ReadingState(id, summary)
@@ -679,8 +791,9 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeChatRoom() { chatJob?.cancel(); groupChats = groupChats.copy(room = null, messages = emptyList(), loading = false, loadingMore = false, error = null) }
 
-    private fun rememberSurface(destination: String) {
-        returns = returns + SurfaceReturn(destination, tab, panel, reading, forum, forumOpen, feed, collection, forumSort,chats.selected)
+    private fun rememberSurface(destination: String, fromExtras: ForumExtrasSession? = null) {
+        returns = returns + SurfaceReturn(destination, tab, panel, reading, forum, forumOpen, feed, collection,
+            forumSort, chats.selected, fromExtras)
     }
 
     private fun restoreSurface(destination: String): Boolean {
@@ -696,6 +809,10 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (!preserveForumLoad) feed = savedFeed.copy(loading = false, loadingMore = false)
         forumSort = previous.sort
         chats.restoreSelection(previous.nativeChat)
+        previous.forumExtras?.takeIf { forumOpen && it.owner == forumExtrasOwner }?.let {
+            forumExtrasSession = it
+            forumInfoOpen = true
+        }
         when {
             reading?.loading == true -> loadReplies(true)
             reading?.loadingMore == true -> reading = reading?.copy(loadingMore = false)
@@ -809,11 +926,11 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openPanel(kind: PanelKind, uid: String = account.uid, notice: NoticeKind = NoticeKind.Reply) = navigate(PageAction.Open) {
+    fun openPanel(kind: PanelKind, uid: String = account.uid) = navigate(PageAction.Open) {
         if (kind !in listOf(PanelKind.Search, PanelKind.User, PanelKind.People, PanelKind.Fans) && !requireAccount()) return
         if (panel != null || reading != null) rememberSurface("panel")
         panelJob?.cancel(); readingJob?.cancel(); closeFloor(); reading = null
-        panel = PanelState(System.nanoTime(), kind, uid, noticeKind = notice, profile = account.profile.takeIf { uid == account.uid }, loading = kind != PanelKind.Search)
+        panel = PanelState(System.nanoTime(), kind, uid, profile = account.profile.takeIf { uid == account.uid }, loading = kind != PanelKind.Search)
         if (kind != PanelKind.Search) loadPanel(true) else if(hotTopics.isEmpty()) loadHotTopics()
     }
 
@@ -825,9 +942,11 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun closePanel() = navigate(PageAction.Back) { if (publishing?.sending == true) return; panelJob?.cancel(); if (!restoreSurface("panel")) panel = null }
 
     fun submitSearch(query: String, kind: SearchKind = panel?.searchKind ?: SearchKind.Thread) {
-        val q = query.trim().take(100)
-        if (q.isBlank()) return
-        searchThreadTarget(q, kind)?.let { openThread(it); return }
+        val input = query.trim()
+        if (input.isBlank()) return
+        parseTiebaLink(input)?.let { openTiebaLink(it); return }
+        searchThreadTarget(input, kind)?.let { openTiebaLink(TiebaLink.Thread(it)); return }
+        val q = input.take(100)
         val next = panel?.forSearch(q, kind) ?: return
         store.rememberSearch(q); searchHistory = store.searchHistory()
         panel = next
@@ -835,6 +954,13 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun clearSearchHistory() { store.clearSearchHistory(); searchHistory = emptyList() }
     fun resetSearch() { panelJob?.cancel(); panel=panel?.copy(query="",results=SearchPage(),loading=false,refreshing=false,error=null,searchAppendError=null,appendFailed=false,page=0,hasMore=false) }
+
+    internal fun selectProfileSection(section: ProfileSection) {
+        val current = panel?.takeIf { it.kind == PanelKind.User && it.profileSection != section } ?: return
+        panel = current.copy(profileSection = section, items = emptyList(), forums = emptyList(), page = 0, hasMore = false,
+            loading = true, refreshing = false, error = null, appendFailed = false)
+        loadPanel(true)
+    }
 
     fun loadPanel(refresh: Boolean = false) {
         val current = panel ?: return
@@ -849,10 +975,25 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 when (current.kind) {
                     PanelKind.Publish -> Unit
                     PanelKind.Threads, PanelKind.Comments, PanelKind.Cloud, PanelKind.User -> {
-                        val profile = if (current.kind == PanelKind.User && refresh) api.profile(current.uid) else current.profile
-                        if (panel?.key == current.key && profile != null) panel = panel?.copy(profile = profile)
+                        val userPage = current.kind == PanelKind.User
+                        val forums = userPage && current.profileSection == ProfileSection.Forums
+                        val ownComments = current.kind == PanelKind.Comments
+                        val showThreads = !ownComments && (!userPage || current.profileSection == ProfileSection.Threads)
+                        val profile = if (userPage && refresh && (current.profile == null || current.page > 0)) {
+                            api.profile(current.uid)
+                        } else current.profile
+                        if (!isActive || panel?.key != current.key) return@launch
+                        if (profile != null) panel = panel?.copy(profile = profile)
+                        if (forums) {
+                            val data = api.followedForumsPage(current.uid, page)
+                            val previous = if (refresh) emptyList() else current.forums
+                            val entries = (previous + data.forums).distinctBy { it.searchKey() }
+                            if (isActive && panel?.key == current.key) panel = result.copy(profile = profile, forums = entries,
+                                hasMore = data.hasMore && (refresh || entries.size > previous.size))
+                            return@launch
+                        }
                         val data = if (current.kind == PanelKind.Cloud) api.cloudCollection(current.uid, page)
-                            else api.userContents(current.uid, current.kind != PanelKind.Comments, page)
+                            else api.userContents(current.uid, showThreads, page)
                         if (current.kind == PanelKind.Cloud && current.uid == account.uid && panel?.key == current.key)
                             cloudSaved = cloudSaved + data.items.associate { it.thread.id to true }
                         val owner = profile?.person ?: account.identity.takeIf { current.uid == account.uid && account.loggedIn }
@@ -860,7 +1001,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                             if (owner != null && current.kind != PanelKind.Cloud) item.copy(thread=item.thread.copy(author=owner)) else item
                         }
                         val previous = if (refresh) emptyList() else current.items
-                        val merged = data.copy(items = incoming).mergeUserContents(previous, current.kind != PanelKind.Comments)
+                        val merged = data.copy(items = incoming).mergeUserContents(previous, showThreads)
                         result = result.copy(profile = profile, items = merged.items, page = merged.page,
                             hasMore = merged.hasMore && (current.kind != PanelKind.Cloud || refresh || merged.items.size > previous.size))
                     }
@@ -883,11 +1024,6 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                             val merged = current.results.withNext(data, refresh)
                             result = result.copy(results = merged, hasMore = merged.hasMore)
                         }
-                    }
-                    PanelKind.Notices -> {
-                        val data = api.notices(current.noticeKind, page, if (refresh) "0" else current.cursor)
-                        val combined = (if (refresh) data.items else current.notices + data.items).distinctBy { "${it.id}:${it.postId}:${it.time}" }
-                        result = result.copy(notices = combined, hasMore = data.hasMore && (refresh || combined.size > current.notices.size), cursor = data.cursor)
                     }
                 }
                 if (isActive && panel?.key == current.key) panel = result
@@ -1680,6 +1816,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resetSubmissionAccount(owner: String) {
+        dismissForumExtras()
         ++submissionGeneration
         submissionJob?.let { job ->
             if (job.isActive) pending = null
@@ -1928,6 +2065,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (error is LoginExpiredException || error.cause is LoginExpiredException) {
             val message = error.message ?: "登录已失效，请重新登录"
             account = AccountState(error = message)
+            dismissForumExtras()
+            returns = returns.map { it.copy(forumExtras = null) }
             resetDiscovery(DiscoveryUiState(error = message))
         }
     }

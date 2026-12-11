@@ -34,14 +34,17 @@ internal class WriteSession(val owner: String, val bduss: String, val cookies: S
     }
 }
 
-internal suspend fun TiebaApi.writeSession(owner: String): WriteSession {
+internal suspend fun TiebaApi.writeSession(owner: String): WriteSession = verifiedSession(owner, requireTbs = true)
+
+internal suspend fun TiebaApi.verifiedSession(owner: String, requireTbs: Boolean = false): WriteSession {
     require(owner.isNotBlank() && owner != "guest") { "请先确认登录账号" }
     val snapshot = WriteSession(owner, BaiduSession.cookie("BDUSS"), BaiduSession.cookies(), "")
     snapshot.requireCurrent()
     val data = request("/c/s/login", mapOf("bdusstoken" to snapshot.bduss), authenticated = true, session = snapshot)
     if (data.optJSONObject("user")?.optString("id") != owner) throw LoginExpiredException()
     snapshot.requireCurrent()
-    val token = NativeProtocol.tbs(data).ifBlank { throw IOException("账号安全校验未完成，请重新登录") }
+    val token = NativeProtocol.tbs(data)
+    if (requireTbs && token.isBlank()) throw IOException("账号安全校验未完成，请重新登录")
     return WriteSession(owner, snapshot.bduss, snapshot.cookies, token)
 }
 

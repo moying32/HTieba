@@ -1,6 +1,7 @@
 package dev.hydrogen.tieba.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,10 +57,14 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
         return
     }
     var deleting by remember(state.key) { mutableStateOf<UserContent?>(null) }
-    val showThreads = state.kind != PanelKind.Comments
+    val showThreads = state.kind != PanelKind.Comments &&
+        (state.kind != PanelKind.User || state.profileSection != ProfileSection.Replies)
+    val showProfileForums = state.kind == PanelKind.User && state.profileSection == ProfileSection.Forums
+    val listStates = rememberSaveableStateHolder()
+    val profile = state.profile.takeIf { state.kind == PanelKind.User }
     val own = state.uid == model.account.uid && model.account.loggedIn
     Column(modifier) {
-        ScreenHeading(if (state.kind == PanelKind.Notices) state.noticeKind.label else state.kind.label, closePanel, actions = {
+        ScreenHeading(state.kind.label, closePanel, actions = {
             if (state.kind !in listOf(PanelKind.Search, PanelKind.Publish)) BubbleIconButton(onClick = { model.loadPanel(true) }, enabled = !state.loading) { ThemeIcon(Icons.Outlined.Refresh, "刷新") }
         })
         if (state.kind == PanelKind.Publish) { PublishingScreen(model); return@Column }
@@ -65,96 +72,97 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
             ProfileEditor(model, state)
             return@Column
         }
-        val hasContent = state.profile != null || state.items.isNotEmpty() || state.people.isNotEmpty() || state.forums.isNotEmpty() || state.notices.isNotEmpty()
+        val hasContent = state.profile != null || state.items.isNotEmpty() || state.people.isNotEmpty() || state.forums.isNotEmpty()
         RefreshableList(state.refreshing, { model.loadPanel(true) }, hasContent = hasContent) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            if (state.kind == PanelKind.Forums) item(key = "sign-all") { ForumSignInPanel(model) }
-            state.profile?.takeIf { state.kind == PanelKind.User }?.let { profile -> item {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    PersonAvatar(profile.person, Modifier.size(62.dp))
-                    Text(profile.person.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
-                    PersonBadges(profile.person, IdentitySurface.Profile)
-                    if (profile.introduction.isNotBlank()) Text(profile.introduction, modifier = Modifier.padding(top = 8.dp))
-                    val metadata = listOf("贴吧 ID ${profile.person.id}", profile.age.takeIf { it.isNotBlank() }?.let { "吧龄 $it" }, profile.location.takeIf { it.isNotBlank() }).filterNotNull()
-                    Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ProfileNumbers(profile, { model.openPanel(PanelKind.People, state.uid) }, { model.openPanel(PanelKind.Fans, state.uid) })
-                    if (!own) BubbleOutlinedButton(onClick = { model.followUser(profile) }, enabled = model.pending == null, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) {
-                        Text(if (model.pending == "user:${profile.person.id}") "处理中" else if (profile.followed) "已关注 · 取消关注" else "关注用户")
-                    }
-                    if (!own) BubbleTextButton(onClick = { model.openNativePrivate(profile.person) }) { Text("私信") }
-                }
-            } }
-            if (state.kind == PanelKind.Cloud) item {
-                if (model.cloudWrite?.uncertain == true) BubbleTextButton(onClick = model::showCloudWrite) { Text("有一项云收藏结果待核对") }
-                Text("百度账号云收藏，与本机收藏分别保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
-                BubbleTextButton(onClick = { model.closePanel(); model.collection = "收藏" }) { Text("查看本机收藏") }
-            }
-            items(state.items, key = { it.contentKey(showThreads) }) { content ->
-                if (content.deleted) Text("该内容已被删除", modifier = Modifier.padding(20.dp))
-                else {
-                    FeedThread(model, content.thread, onImage, onOpen = {
-                        model.openThread(content.thread.id, content.thread)
-                        if (state.kind == PanelKind.Comments && content.postId.isNotBlank()) {
-                            model.jumpToPage(1, content.postId, verifyNested = true)
+            listStates.SaveableStateProvider(state.profileSection.name) {
+                LazyColumn(state = rememberLazyListState(), contentPadding = PaddingValues(bottom = 120.dp)) {
+                    if (state.kind == PanelKind.Forums) item(key = "sign-all") { ForumSignInPanel(model) }
+                    profile?.let { profile -> item("profile-header") {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            PersonAvatar(profile.person, Modifier.size(62.dp))
+                            Text(profile.person.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
+                            PersonBadges(profile.person, IdentitySurface.Profile)
+                            if (profile.introduction.isNotBlank()) Text(profile.introduction, modifier = Modifier.padding(top = 8.dp))
+                            val metadata = listOf("贴吧 ID ${profile.person.id}", profile.age.takeIf { it.isNotBlank() }?.let { "吧龄 $it" }, profile.location.takeIf { it.isNotBlank() }).filterNotNull()
+                            Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            ProfileNumbers(profile, { model.openPanel(PanelKind.People, state.uid) }, { model.openPanel(PanelKind.Fans, state.uid) })
+                            if (!own) BubbleOutlinedButton(onClick = { model.followUser(profile) }, enabled = model.pending == null, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) {
+                                Text(if (model.pending == "user:${profile.person.id}") "处理中" else if (profile.followed) "已关注 · 取消关注" else "关注用户")
+                            }
+                            if (!own) BubbleTextButton(onClick = { model.openNativePrivate(profile.person) }) { Text("私信") }
                         }
-                    })
-                    if (own && state.kind in listOf(PanelKind.Threads, PanelKind.Comments)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        if (state.kind == PanelKind.Threads) BubbleTextButton(onClick = { model.editPublished(content.thread) }, enabled = model.pending == null) { Text("编辑 / 管理") }
-                        if (content.hasDeleteTarget(showThreads)) BubbleTextButton(onClick = { deleting = content }, enabled = model.pending == null) {
-                            Text("删除", color = MaterialTheme.colorScheme.error)
+                    } }
+                    if (profile != null) item("profile-sections") {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ProfileSection.entries.forEach { section ->
+                                BubbleFilterChip(state.profileSection == section, { model.selectProfileSection(section) }, { Text(section.label) })
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    if (state.kind == PanelKind.Cloud) item {
+                        if (model.cloudWrite?.uncertain == true) BubbleTextButton(onClick = model::showCloudWrite) { Text("有一项云收藏结果待核对") }
+                        Text("百度账号云收藏，与本机收藏分别保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+                        BubbleTextButton(onClick = { model.closePanel(); model.collection = "收藏" }) { Text("查看本机收藏") }
+                    }
+                    items(state.items, key = { it.contentKey(showThreads) }) { content ->
+                        if (content.deleted) Text("该内容已被删除", modifier = Modifier.padding(20.dp))
+                        else {
+                            FeedThread(model, content.thread, onImage, onOpen = {
+                                model.openThread(content.thread.id, content.thread)
+                                if (!showThreads && content.postId.isNotBlank()) {
+                                    model.jumpToPage(1, content.postId, verifyNested = true)
+                                }
+                            })
+                            if (own && state.kind in listOf(PanelKind.Threads, PanelKind.Comments)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                if (state.kind == PanelKind.Threads) BubbleTextButton(onClick = { model.editPublished(content.thread) }, enabled = model.pending == null) { Text("编辑 / 管理") }
+                                if (content.hasDeleteTarget(showThreads)) BubbleTextButton(onClick = { deleting = content }, enabled = model.pending == null) {
+                                    Text("删除", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            if (state.kind == PanelKind.Cloud) BubbleTextButton(onClick = { model.cloudSave(content.thread, true) }, enabled = model.pending == null) { Text("移出云收藏") }
                         }
                     }
-                    if (state.kind == PanelKind.Cloud) BubbleTextButton(onClick = { model.cloudSave(content.thread, true) }, enabled = model.pending == null) { Text("移出云收藏") }
-                }
-            }
-            items(state.people, key = { it.person.id }) { profile -> PersonRow(profile) { model.openUser(profile.person) } }
-            items(state.forums, key = { "${it.id}:${it.name}" }) { forum ->
-                Column {
-                    ForumRow(forum) { model.openForum(forum.name) }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
-                        BubbleTextButton(onClick = { model.openForum(forum.name); model.forumInfoOpen = true }) { Text("资料 / 管理关注") }
-                        BubbleTextButton(onClick = { model.signForum(forum.name) }, enabled = model.pending == null && !model.isForumSigned(forum.name)) {
-                            Text(if (model.pending == "sign:${forum.name}") "签到中" else if (model.isForumSigned(forum.name)) "今日已签到" else "签到")
+                    items(state.people, key = { it.person.id }) { profile -> PersonRow(profile) { model.openUser(profile.person) } }
+                    if (showProfileForums) items(state.forums, key = { "profile-forum:${it.searchKey()}" }) { forum ->
+                        val level = forum.memberLevel?.let { number ->
+                            val name = forum.memberLevelName
+                            if (name.isBlank()) "Lv.$number" else "Lv.$number · $name"
+                        }
+                        ForumRow(forum.copy(description = level.orEmpty())) { model.openForum(forum.name) }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    if (state.kind == PanelKind.Forums) items(state.forums, key = { "${it.id}:${it.name}" }) { forum ->
+                        Column {
+                            ForumRow(forum) { model.openForum(forum.name) }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                                BubbleTextButton(onClick = { model.openForum(forum.name); model.forumInfoOpen = true }) { Text("资料 / 管理关注") }
+                                BubbleTextButton(onClick = { model.signForum(forum.name) }, enabled = model.pending == null && !model.isForumSigned(forum.name)) {
+                                    Text(if (model.pending == "sign:${forum.name}") "签到中" else if (model.isForumSigned(forum.name)) "今日已签到" else "签到")
+                                }
+                            }
                         }
                     }
-                }
-            }
-            items(state.results.threads, key = { it.id }) { FeedThread(model, it, onImage) }
-            items(state.results.forums, key = { "${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
-            items(state.results.users, key = { it.person.id }) { PersonRow(it) { model.openUser(it.person) } }
-            items(state.notices, key = { "${it.id}:${it.postId}:${it.time}" }) { notice ->
-                Column(Modifier.fillMaxWidth().navigationBubble().clickable(enabled = notice.threadId.isNotBlank()) {
-                    model.openThread(notice.threadId)
-                    if (notice.postId.isNotBlank()) model.jumpToPage(1, notice.postId, notice.isFloor)
-                }.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PersonAvatar(notice.person)
-                        Text(notice.person.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(start = 10.dp))
-                        Text(relativeTime(notice.time), style = MaterialTheme.typography.labelSmall)
+                    items(state.results.threads, key = { it.id }) { FeedThread(model, it, onImage) }
+                    items(state.results.forums, key = { "${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }
+                    items(state.results.users, key = { it.person.id }) { PersonRow(it) { model.openUser(it.person) } }
+                    if (state.loading) {
+                        if (!state.refreshing && state.page > 0) item { PaginationFooter(true, null, true) {} }
+                        else if (!state.refreshing || !hasContent) item { LoadingRow() }
                     }
-                    Text(dev.hydrogen.tieba.data.NoticeParser.action(state.noticeKind), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val body = dev.hydrogen.tieba.data.NoticeParser.body(notice, state.noticeKind, model.account.name)
-                    if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyLarge)
-                    if (notice.quote.isNotBlank()) Text("引用：${notice.quote}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    if (notice.title.isNotBlank()) Text(notice.title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                    else if (state.error != null) item {
+                        if (state.appendFailed) PaginationFooter(false, state.error, true) { model.loadPanel() }
+                        else EmptyState("暂时无法加载", state.error, action = "重试", onAction = { model.loadPanel(true) })
+                    }
+                    else if (!state.hasMore && state.items.isEmpty() && state.people.isEmpty() && state.forums.isEmpty() &&
+                        state.results.threads.isEmpty() && state.results.forums.isEmpty() && state.results.users.isEmpty() && (state.kind != PanelKind.Search || state.query.isNotBlank())) item {
+                        if (showProfileForums) EmptyState("没有关注的吧", "百度返回的关注列表为空。")
+                        else EmptyState("暂时没有内容", "百度贴吧本次未返回可显示的记录。")
+                    }
+                    if (!state.loading && state.error == null && state.hasMore) item { PaginationFooter(false, null, true) { model.loadPanel() } }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            if (state.loading) {
-                if (!state.refreshing && state.page > 0) item { PaginationFooter(true, null, true) {} }
-                else if (!state.refreshing || !hasContent) item { LoadingRow() }
-            }
-            else if (state.error != null) item {
-                if (state.appendFailed) PaginationFooter(false, state.error, true) { model.loadPanel() }
-                else EmptyState("暂时无法加载", state.error, action = "重试", onAction = { model.loadPanel(true) })
-            }
-            else if (!state.hasMore && state.items.isEmpty() && state.people.isEmpty() && state.forums.isEmpty() && state.notices.isEmpty() &&
-                state.results.threads.isEmpty() && state.results.forums.isEmpty() && state.results.users.isEmpty() && (state.kind != PanelKind.Search || state.query.isNotBlank())) item {
-                EmptyState("暂时没有内容", "百度贴吧本次未返回可显示的记录。")
-            }
-            if (!state.loading && state.error == null && state.hasMore) item { PaginationFooter(false, null, true) { model.loadPanel() } }
-        }
         }
     }
     deleting?.let { item -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text(if (state.kind == PanelKind.Threads) "删除这篇帖子？" else "删除这条评论？") },
@@ -196,11 +204,31 @@ private fun ProfileEditor(model: TiebaViewModel, state: PanelState) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForumInfoSheet(model: TiebaViewModel) {
-    ModalBottomSheet(onDismissRequest = { model.forumInfoOpen = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        val info = model.feed.info
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val info = model.feed.info
+    val extras = model.forumExtras
+    val canHideSheet by rememberUpdatedState(extras == null)
+    val detailsScroll = rememberScrollState()
+    fun back() {
+        if (extras != null) model.dismissForumExtras()
+        else model.forumInfoOpen = false
+    }
+    ModalBottomSheet(onDismissRequest = ::back,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
+            it != SheetValue.Hidden || canHideSheet
+        })) {
+        androidx.activity.compose.BackHandler(enabled = extras != null) { back() }
+        if (extras != null) {
+            key(extras) { ForumExtrasList(model, extras, ::back) }
+            return@ModalBottomSheet
+        }
+        Column(Modifier.verticalScroll(detailsScroll).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("${model.forum}吧", style = MaterialTheme.typography.headlineSmall)
-            BubbleTextButton(onClick = { model.openNativeGroups(model.forum) }) { Text("查看吧群") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BubbleTextButton(onClick = { model.openNativeGroups(model.forum) }) { Text("查看吧群") }
+                BubbleTextButton(onClick = { model.forumInfoOpen = false; model.officialForum(model.forum) }) {
+                    Text("在百度贴吧查看吧务")
+                }
+            }
             if (info == null) {
                 if (model.feed.loading) LoadingRow() else Text(model.feed.error ?: "贴吧未返回吧资料")
             } else {
@@ -208,6 +236,15 @@ fun ForumInfoSheet(model: TiebaViewModel) {
                 Text(info.description.ifBlank { "贴吧未返回简介" })
                 Text("关注 ${info.members?.let(::compactNumber) ?: "—"} · 帖子 ${info.threads?.let(::compactNumber) ?: "—"} · 发言 ${info.posts?.let(::compactNumber) ?: "—"}")
                 if (info.level > 0) Text("我的吧内等级 Lv.${info.level} ${info.levelName}${info.experience?.let { " · 经验 $it" }.orEmpty()}")
+                if (info.sections.isNotEmpty()) {
+                    Text("吧分区", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        info.sections.forEach { item ->
+                            BubbleOutlinedButton(onClick = { model.openForumExtras(info, item) }) { Text(item.name, maxLines = 2) }
+                        }
+                    }
+                }
+                if (info.hasBroadcasts) BubbleOutlinedButton(onClick = { model.openForumExtras(info, null) }) { Text("查看吧广播") }
                 if (info.managers.isNotEmpty()) { Text("吧务团队", style = MaterialTheme.typography.titleMedium); info.managers.forEach { person -> PersonRow(UserProfile(person)) { model.forumInfoOpen = false; model.openUser(person) } } }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BubbleOutlinedButton(onClick = model::followForum, enabled = model.pending == null && model.feed.forumId.isNotBlank()) { Text(if (model.feed.followed) "取消关注该吧" else "关注该吧") }

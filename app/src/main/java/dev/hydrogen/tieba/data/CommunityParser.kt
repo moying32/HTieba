@@ -54,7 +54,8 @@ internal object CommunityParser {
             number(f, "member_num", "concern_num"), number(f, "post_num"), number(f, "thread_num"),
             number(level, "level_id", "user_level", "level")?.toInt() ?: 0, text(level, "level_name"), number(level, "cur_score", "score"),
             (f.optJSONObject("sign_in_info")?.optJSONObject("user_info")?.optInt("is_sign_in") == 1),
-            objects(managers).map { IdentityParser.person(it) })
+            objects(managers).map { IdentityParser.person(it) }, ForumExtrasProtocol.sections(raw),
+            raw.optInt("is_member_broadcast_forum") == 1)
     }
     fun commentsCount(thread: JSONObject, includesRoot: Boolean): Int =
         ((number(thread, "reply_num") ?: 0) - if (includesRoot) 1 else 0).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()

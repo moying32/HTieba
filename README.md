@@ -4,16 +4,13 @@
 
 [在 B 站观看介绍视频](https://www.bilibili.com/video/BV1rjsV6KEex/) · [GitHub Releases](https://github.com/moying32/HTieba/releases) · [版本更新日志](docs/CHANGELOG.md)
 
-## 0.8.7 开发预览版
+## 0.9.0-rc.3 预发行版
 
-版本码 **55**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.8.7) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.8.7/HTieBa-0.8.7.apk)
+版本码 **58**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.0-rc.3) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.0-rc.3/HTieBa-0.9.0-rc.3.apk)
 
-- 精简三款内置中文字体，保留原有字体选项；缺少的字形由系统字体补齐。安装包从 58.96 MB 降到 24.01 MB，约减少 59%。
-- 启动优先加载推荐流，逛吧改为首次进入时加载；推荐、关注、吧内和回复分页按 ID 去重，避免反复加载全重复页。
-- 改善历史与收藏对个别损坏记录的兼容，补充网络响应大小限制，并加入本机隐藏帖管理。
-- 修复图片首次双指缩放可能误触翻页或下滑关闭的问题；缩回适屏后可继续翻图。
-
-356 项单元测试通过，发布 Lint 无错误。单台 Android 16 已验证从 0.8.6 覆盖升级，以及图片首次双指缩放、平移、翻页和返回。未测量整机性能，也未完成跨设备验收。
+- 消息页直接显示回复、@我或点赞列表，按账号记住上次选择。会话可从消息页顶栏进入。
+- 浏览器可通过系统分享打开贴吧链接，应用内搜索框也可粘贴链接跳转。普通网页链接的默认打开方式由 Android 管理。
+- 用户主页可切换帖子、回复和关注的吧。回复可定位原帖，吧等级按百度返回的数据展示。
 
 ## 主要功能
 
