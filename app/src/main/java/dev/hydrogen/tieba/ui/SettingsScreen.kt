@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +69,9 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
             "guide" -> ThemeGuide(model) { back() }
             "filters", "privacy-filters" -> ContentFilterSettings(model) { back() }
             "cloud-blacklist" -> CloudBlacklistSettings(model) { back() }
+            "downloads" -> DownloadedImagesScreen { back() }
+            "backups" -> BackupSettings(model, { back() }, { openPage("backup-reading") })
+            "backup-reading", "reading-backup" -> ReadingBackupSettings(model) { back() }
             else -> Column(Modifier.fillMaxSize()) {
                 val title = when (page) {
                     "appearance" -> "外观与主题"; "size" -> "字体与界面"; "media" -> "阅读与媒体"
@@ -83,6 +87,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             SettingsEntry("阅读与媒体", "图片精度、徽章、内容过滤与缓存") { openPage("media") }
                             SettingsEntry("交互与动效", "玻璃效果、减弱动效、导航") { openPage("interaction") }
                             SettingsEntry("社区与隐私", "本机内容过滤、百度云黑名单、互动通知入口") { openPage("privacy") }
+                            SettingsEntry("备份与恢复", "阅读记录、设置与主题、加密草稿和聊天") { openPage("backups") }
                             SettingsEntry("账号", model.account.name.ifBlank { "登录百度账号" }) { openPage("account") }
                             SettingsEntry("关于氢贴吧", "版本与内容来源") { openPage("about") }
                             SettingsEntry("检查更新", "当前 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME} · 启动时自动检查") { openPage("updates") }
@@ -155,11 +160,14 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                                 modifier = Modifier.padding(horizontal = 20.dp))
                             PreferenceSwitch("显示装饰徽章", "控制等级旁的图片标识；保留吧内等级与吧务身份", model.showDecorativeBadges, model::changeDecorativeBadges)
                             SettingsEntry("本机内容过滤", "管理屏蔽作者、贴吧与隐藏帖子") { openPage("filters") }
+                            SettingsEntry("阅读备份", "导出或合并本地收藏与浏览历史") { openPage("reading-backup") }
+                            SettingsEntry("已下载的图片", "查看已保存的原图与存储占用") { openPage("downloads") }
                             CachePreferences()
                         }
                         "privacy" -> {
                             SettingsEntry("本机内容过滤", "管理这台设备上隐藏的帖子与屏蔽规则") { openPage("privacy-filters") }
                             SettingsEntry("百度云黑名单", "按当前百度账号管理关注、互动和私信限制") { openPage("cloud-blacklist") }
+                            ReminderSettings(model)
                             SectionLabel("消息首页入口")
                             val visible = model.visibleNotices
                             dev.hydrogen.tieba.data.NoticeKind.entries.forEach { kind ->
@@ -414,14 +422,18 @@ private fun StylePicker(model: TiebaViewModel) {
 }
 
 @Composable
-private fun PreferenceSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().selectable(selected = checked, role = Role.Switch, onClick = { onChange(!checked) })
+internal fun PreferenceSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) =
+    PreferenceSwitch(title, subtitle, checked, enabled = true, onChange = onChange)
+
+@Composable
+internal fun PreferenceSwitch(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().navigationBubble().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .heightIn(min = LocalTouchTarget.current).padding(horizontal = 18.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

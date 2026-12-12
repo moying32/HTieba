@@ -1,6 +1,13 @@
 package dev.hydrogen.tieba.ui
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.hydrogen.tieba.ui.theme.HydrogenTokens
 
@@ -18,3 +25,15 @@ object HydrogenMotion {
     const val VideoControlsExitDuration=240
     val EaseOut = CubicBezierEasing(.23f, 1f, .32f, 1f)
 }
+
+internal fun pageSlideTransition(direction: Int): ContentTransform {
+    val enterDuration = HydrogenMotion.PageDuration
+    val exitDuration = HydrogenMotion.ExitDuration
+    return (fadeIn(tween(enterDuration, easing = HydrogenMotion.EaseOut)) +
+        slideInHorizontally(tween(enterDuration, easing = HydrogenMotion.EaseOut)) { direction * (it / 18) }) togetherWith
+        (fadeOut(tween(exitDuration)) + slideOutHorizontally(tween(exitDuration, easing = HydrogenMotion.EaseOut)) { -direction * (it / 24) })
+}
+
+internal fun pageGestureExitTransition(): ContentTransform =
+    (fadeIn(tween(HydrogenMotion.ExitDuration)) togetherWith fadeOut(tween(HydrogenMotion.ExitDuration)))
+        .apply { targetContentZIndex = -1f }

@@ -65,7 +65,10 @@ def main():
                         "dev.hydrogen.tieba.data.PublicReleaseUpdatesTest",
                         "dev.hydrogen.tieba.ui.UpdateControllerTest",
                         "dev.hydrogen.tieba.data.PrivateChatConnectionTest",
-                        "dev.hydrogen.tieba.data.ForumSignInTest"],
+                        "dev.hydrogen.tieba.data.ForumSignInTest",
+                        "dev.hydrogen.tieba.data.NoticeCursorTest",
+                        "dev.hydrogen.tieba.data.PortableBackupTest",
+                        "dev.hydrogen.tieba.data.ReadingBackupTest"],
                        cwd=ROOT, env=environment, check=True)
     if arguments.command in ("wrapper", "check"):
         return

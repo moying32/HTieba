@@ -27,7 +27,14 @@ internal object ChatStorage {
             } }))
     } }
     fun decode(json: String): List<Conversation> = runCatching {
-        val array = JSONObject(json).optJSONArray("conversations") ?: return emptyList()
+        decode(JSONObject(json).optJSONArray("conversations") ?: JSONArray())
+    }.getOrDefault(emptyList())
+
+    fun decodeForBackup(rows: JSONArray): List<Conversation> = decode(rows).also {
+        check(it.size == rows.length())
+    }
+
+    private fun decode(array: JSONArray): List<Conversation> =
         (0 until array.length()).map { i ->
             val c = array.getJSONObject(i); val room = c.optJSONObject("room")?.let { r ->
                 ChatRoom(r.getString("id"),r.getString("name"),r.optString("avatar"),r.optString("forum"),
@@ -43,7 +50,6 @@ internal object ChatStorage {
             Conversation(c.getString("id"),Person(c.getString("id"),c.getString("name"),c.optString("avatar")),room,messages,
                 c.optBoolean("pinned"),(0 until saved.length()).map { saved.getString(it) }.toSet(),c.optLong("seen"),syncedAt = c.optLong("syncedAt"))
         }.filter { it.id.toLongOrNull()?.let { id -> id > 0 } == true }.distinctBy { it.key }
-    }.getOrDefault(emptyList())
     fun merge(old: List<ChatMessage>, incoming: List<ChatMessage>): List<ChatMessage> {
         val remaining = old.toMutableList()
         // Reconcile only locally acknowledged group sends, one to one. Never
@@ -121,6 +127,15 @@ internal class ChatController(private val store: LocalStore, private val api: Ti
         conversations.filter { it.room != null }.forEach { histories[it.key] = GroupHistoryState.cached(it.messages) }
         error = null; sendError = null; privateSyncedAt = 0
     }
+    internal fun onBackupRestored(accountId: String, chats: List<Conversation>) {
+        if (accountId != owner) return
+        val additions = ConversationBackup.missing(conversations, chats).map {
+            it.copy(draft = store.draft(draftKey(it.key)), seen = maxOf(it.seen, store.chatSeen(owner, it.key)))
+        }
+        conversations = conversations + additions
+        additions.filter { it.room != null }.forEach { histories[it.key] = GroupHistoryState.cached(it.messages) }
+    }
+
     private fun draftKey(key: String) = "chat:$owner:$key"
     private fun persist() { if(owner.isNotBlank()) store.saveChatState(owner,JSONObject().put("conversations",ChatStorage.encode(conversations)).toString()) }
     private fun update(key: String, change: (Conversation) -> Conversation) {

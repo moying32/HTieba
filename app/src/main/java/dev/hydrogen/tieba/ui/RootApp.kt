@@ -177,22 +177,18 @@ fun HydrogenApp(model: TiebaViewModel) {
                     transitionSpec={
                         val primary=initialState.route.startsWith("tab:") && targetState.route.startsWith("tab:") &&
                             !targetState.navigation.isBack(initialState.route, targetState.route)
-                        val duration=if(primary) HydrogenMotion.TabDuration else HydrogenMotion.PageDuration
                         if (!motion) EnterTransition.None togetherWith ExitTransition.None
                         else if (targetState.navigation.isPredictiveBack(initialState.route, targetState.route)) {
-                            (fadeIn(tween(HydrogenMotion.ExitDuration)) togetherWith
-                                fadeOut(tween(HydrogenMotion.ExitDuration))).apply { targetContentZIndex = -1f }
+                            pageGestureExitTransition()
                         }
                         else if(primary) {
                             // Translation is driven on the page's graphics layer; this transition
                             // owns fade and lifetime, not animated child placement.
-                            fadeIn(tween(duration, easing = HydrogenMotion.EaseOut)) togetherWith
-                                fadeOut(tween(duration, easing = HydrogenMotion.EaseOut))
+                            fadeIn(tween(HydrogenMotion.TabDuration, easing = HydrogenMotion.EaseOut)) togetherWith
+                                fadeOut(tween(HydrogenMotion.TabDuration, easing = HydrogenMotion.EaseOut))
                         }
                         else {
-                            val direction=pageDirection(initialState.route, targetState.route, targetState.navigation)
-                            (fadeIn(tween(duration,easing=HydrogenMotion.EaseOut)) + slideInHorizontally(tween(duration,easing=HydrogenMotion.EaseOut)) { direction * (it / 18) }) togetherWith
-                                (fadeOut(tween(HydrogenMotion.ExitDuration)) + slideOutHorizontally(tween(HydrogenMotion.ExitDuration,easing=HydrogenMotion.EaseOut)) { -direction * (it / 24) })
+                            pageSlideTransition(pageDirection(initialState.route, targetState.route, targetState.navigation))
                         }.using(SizeTransform(clip=false,sizeAnimationSpec={ _,_ -> tween(0) }))
                     }) { snapshot ->
                         val moving = pageTransition.currentState.route != pageTransition.targetState.route || pageTransition.isRunning

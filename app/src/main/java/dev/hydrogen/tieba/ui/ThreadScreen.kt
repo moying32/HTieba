@@ -65,13 +65,26 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
             refreshError != null, reading.loading, canLoadEarlier)
     }
     val postsByKey = remember(reading.posts) { reading.posts.associateBy { ThreadRows.postKey(it.id) } }
+    DisposableEffect(scroll, reading.id, model.reading?.id == reading.id) {
+        val readPosition = {
+            val layout = scroll.layoutInfo
+            val posts = layout.visibleItemsInfo.filter { (it.key as? String)?.startsWith("post:") == true }
+            val top = posts.firstOrNull()
+            // Prefer a complete row near the top when the preceding row contains asynchronously sized media.
+            val visible = posts.firstOrNull { it.offset in 0..(layout.viewportEndOffset / 2) } ?: top
+            val id = (visible?.key as? String)?.removePrefix("post:").orEmpty()
+            id to -(visible?.offset ?: 0)
+        }
+        if (model.reading?.id == reading.id) model.visiblePost = readPosition
+        onDispose { if (model.visiblePost === readPosition) model.visiblePost = null }
+    }
     LaunchedEffect(reading.id, reading.positionRequest, reading.loading, rows) {
         if (!reading.loading && reading.positionRequest > consumedPositionRequest) {
             val sortIndex = rows.indexOf(ThreadRows.Sort)
             val index = if (reading.positionRequest == sortPositionRequest && sortIndex >= 0) sortIndex
-                else ThreadRows.position(rows, reading.targetPostId, reading.firstLoadedPage > 1)
+                else ThreadRows.position(rows, reading.restoredPostId.ifBlank { reading.targetPostId }, reading.firstLoadedPage > 1)
             if (index != null) {
-                scroll.scrollToItem(index)
+                scroll.scrollToItem(index, reading.restoreOffset)
                 consumedPositionRequest = reading.positionRequest
             }
         }

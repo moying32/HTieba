@@ -10,6 +10,9 @@ internal const val DEFAULT_INTERFACE_SCALE = .75f
 
 class LocalStore(context: Context) {
     private val preferences = context.getSharedPreferences("reading", Context.MODE_PRIVATE)
+    private val readingLock = Any()
+    private var savedBookmarks: List<ThreadItem>? = null
+    private var savedHistory: List<ThreadItem>? = null
     internal fun visibleNotices(owner: String): Set<NoticeKind> = NoticeKind.entries.filterTo(linkedSetOf()) {
         preferences.getBoolean("notice_home:$owner:${it.name}", true)
     }
@@ -41,7 +44,7 @@ class LocalStore(context: Context) {
         get() = ImageQuality.entries.firstOrNull { it.name == preferences.getString("feed_image_quality", null) } ?: ImageQuality.Low
         set(value) { preferences.edit().putString("feed_image_quality", value.name).apply() }
     fun chatState(owner: String): String = preferences.getString("chat_v1:$owner", "{}").orEmpty()
-    fun saveChatState(owner: String, json: String) { preferences.edit().putString("chat_v1:$owner", json).apply() }
+    @Synchronized fun saveChatState(owner: String, json: String) { preferences.edit().putString("chat_v1:$owner", json).apply() }
     fun chatSeen(owner: String, key: String): Long = preferences.getLong("chat_seen:$owner:$key", 0L)
     fun saveChatSeen(owner: String, key: String, time: Long) { preferences.edit().putLong("chat_seen:$owner:$key", time).apply() }
     var legacyPrivateChat: Boolean
@@ -160,19 +163,28 @@ class LocalStore(context: Context) {
     }.getOrDefault(emptyList())
     fun rememberSearch(query: String) { preferences.edit().putString("search_history", JSONArray((listOf(query) + searchHistory()).distinct().take(20)).toString()).apply() }
     fun clearSearchHistory() { preferences.edit().remove("search_history").apply() }
-    fun removeHistory(ids: Set<String>): List<ThreadItem> {
-        val remaining = history().filterNot { it.id in ids }
-        saveThreads("history", remaining)
-        return remaining
+    fun removeHistory(ids: Set<String>): List<ThreadItem> = synchronized(readingLock) {
+        history().filterNot { it.id in ids }.also {
+            preferences.edit().putString("history", encodeThreads(it)).apply()
+            savedHistory = it
+        }
     }
-    fun clearHistory() { preferences.edit().remove("history").apply() }
+    fun clearHistory() = synchronized(readingLock) {
+        preferences.edit().remove("history").apply()
+        savedHistory = emptyList()
+    }
 
-    fun history(): List<ThreadItem> = readThreads("history")
-    fun rememberThread(thread: ThreadItem, current: List<ThreadItem>): List<ThreadItem> {
-        if (current.firstOrNull() == thread && current.size <= 100) return current
-        val updated = (sequenceOf(thread) + current.asSequence()).distinctBy(ThreadItem::id).take(100).toList()
-        saveThreads("history", updated)
-        return updated
+    fun history(): List<ThreadItem> = synchronized(readingLock) {
+        savedHistory ?: readThreads("history").also { savedHistory = it }
+    }
+
+    fun rememberThread(thread: ThreadItem): List<ThreadItem> = synchronized(readingLock) {
+        val current = history()
+        if (current.firstOrNull() == thread && current.size <= ReadingHistoryLimit) return@synchronized current
+        (sequenceOf(thread) + current.asSequence()).distinctBy(ThreadItem::id).take(ReadingHistoryLimit).toList().also {
+            preferences.edit().putString("history", encodeThreads(it)).apply()
+            savedHistory = it
+        }
     }
 
     fun draft(key: String): String = preferences.getString("draft:$key", "").orEmpty()
@@ -240,20 +252,131 @@ class LocalStore(context: Context) {
         return forums
     }
 
-    fun bookmarks(): List<ThreadItem> = readThreads("bookmarks")
+    fun bookmarks(): List<ThreadItem> = synchronized(readingLock) {
+        savedBookmarks ?: readThreads("bookmarks").also { savedBookmarks = it }
+    }
+
+    internal fun toggleBookmark(thread: ThreadItem): List<ThreadItem>? = synchronized(readingLock) {
+        val current = bookmarks()
+        val next = if (current.any { it.id == thread.id }) current.filterNot { it.id == thread.id }
+            else if (current.size < BookmarkLimit) listOf(thread) + current else return@synchronized null
+        preferences.edit().putString("bookmarks", encodeThreads(next)).apply()
+        savedBookmarks = next
+        next
+    }
+
+    internal fun readingBackup(includeHistory: Boolean): ReadingBackup = synchronized(readingLock) {
+        ReadingBackup(bookmarks(), if (includeHistory) history() else null)
+    }
+
+    internal fun restoreReadingBackup(backup: ReadingBackup): ReadingBackupMerge = synchronized(readingLock) {
+        val merged = backup.mergeWith(bookmarks(), history())
+        if (merged.addedBookmarks == 0 && merged.addedHistory == 0) return@synchronized merged
+        val changes = buildMap {
+            if (merged.addedBookmarks > 0) put("bookmarks", encodeThreads(merged.bookmarks))
+            if (merged.addedHistory > 0) put("history", encodeThreads(merged.history))
+        }
+        val before = changes.keys.associateWith { preferences.getString(it, null) }
+        // Persist all affected collections in one edit. Keep the previous in-memory view if the commit fails.
+        val committed = preferences.edit().apply { changes.forEach { (key, value) -> putString(key, value) } }.commit()
+        if (!committed) {
+            preferences.edit().apply { before.forEach { (key, value) -> putString(key, value) } }.apply()
+            throw java.io.IOException("无法保存阅读备份")
+        }
+        savedBookmarks = merged.bookmarks
+        savedHistory = merged.history
+        merged
+    }
+
+    internal fun appearanceBackup(themes: List<ThemePack>): AppearanceBackup {
+        val fonts = scriptFontSettings
+        val values = buildMap<String, Any> {
+            put("theme", theme.name)
+            put("visual_style", visualStyle.name)
+            put("glass_palette", glassPalette.name)
+            put("glass_transparency", glassTransparency)
+            put("navigation_fade_enabled", navigationFadeEnabled)
+            navigationFadeTransparency?.let { put("navigation_fade_transparency", it) }
+            put("large_text", largeText)
+            put("rich_effects", richEffects)
+            put("reduce_motion", reduceMotion)
+            put("auto_hide_navigation", autoHideNavigation)
+            put("show_decorative_badges", showDecorativeBadges)
+            put("text_scale", textScale)
+            put("interface_scale", interfaceScale)
+            put("image_quality", imageQuality.name)
+            put("feed_image_quality", feedImageQuality.name)
+            put("recommendation_lines", recommendationLines)
+            put("recommendation_media_percent", recommendationMediaPercent)
+            (fonts.chinese as? FontSelection.BuiltIn)?.let { put("app_font_chinese", it.encode()) }
+            (fonts.latin as? FontSelection.BuiltIn)?.let { put("app_font_latin", it.encode()) }
+            VisualStyle.entries.forEach { style ->
+                val default = if (style == VisualStyle.Liquid) previousGlassAccent() ?: glassPalette.accent else style.defaultAccent
+                put(style.accentPreferenceKey, preferences.getString(style.accentPreferenceKey, null) ?: default)
+            }
+        }
+        return AppearanceBackup(values, themes, customThemeId, themes.associate { it.id to customAccent(it) })
+    }
+
+    internal fun restoreAppearance(data: AppearanceBackup, themes: ThemePackStore) = synchronized(themes) {
+        val additions = data.additions(themes.all())
+        val installed = mutableListOf<String>()
+        val changes = buildMap<String, Any?> {
+            put("navigation_fade_transparency", null)
+            putAll(data.values)
+            put("custom_theme", data.active)
+            data.accents.forEach { (id, value) -> put("theme_accent:$id", value) }
+        }
+        try {
+            additions.forEach { themes.save(it); installed.add(it.id) }
+            val after = themes.all()
+            check(after.containsAll(data.themes))
+            commitBackup(changes)
+            after
+        } catch (failure: Exception) {
+            installed.forEach { id -> runCatching { themes.delete(id) } }
+            throw failure
+        }
+    }
+
+    internal fun portableDrafts(owner: String) = collectDrafts(owner, preferences.all)
+
+    @Synchronized internal fun restorePrivate(data: PrivateBackup, owner: String, oldChats: String, newChats: String?): Int {
+        val missing = data.missingDrafts(owner, preferences.all)
+        val changes = missing.toMutableMap()
+        if (newChats != null) {
+            check(chatState(owner) == oldChats)
+            changes["chat_v1:$owner"] = newChats
+        }
+        commitBackup(changes)
+        return missing.size
+    }
+
+    private fun commitBackup(changes: Map<String, Any?>) {
+        if (changes.isEmpty()) return
+        val current = preferences.all
+        val before = changes.keys.associateWith { current[it] }
+        fun edit(values: Map<String, Any?>) = preferences.edit().apply {
+            values.forEach { (key, value) ->
+                when (value) {
+                    null -> remove(key)
+                    is String -> putString(key, value)
+                    is Float -> putFloat(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is Int -> putInt(key, value)
+                    else -> error("无法保存此设置")
+                }
+            }
+        }
+        if (!edit(changes).commit()) {
+            edit(before).apply()
+            throw java.io.IOException("本机存储不可用")
+        }
+    }
 
     private fun readThreads(key: String): List<ThreadItem> =
         ThreadStorage.decodeList(preferences.getString(key, "[]").orEmpty())
 
-    fun saveBookmarks(threads: List<ThreadItem>) {
-        saveThreads("bookmarks", threads)
-    }
-
-    private fun saveThreads(key: String, threads: List<ThreadItem>) {
-        val array = JSONArray()
-        threads.take(1000).forEach { item ->
-            array.put(ThreadStorage.encode(item))
-        }
-        preferences.edit().putString(key, array.toString()).apply()
-    }
+    private fun encodeThreads(threads: List<ThreadItem>): String =
+        JSONArray(threads.map(ThreadStorage::encode)).toString()
 }

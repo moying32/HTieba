@@ -14,9 +14,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        openIncomingLink(intent)
+        if (savedInstanceState == null) openIncomingLink(intent)
+        else model.restoreTaskOnce(savedInstanceState.getString("reading-task"))
+        model.activityAttached = true
         setContent { HydrogenApp(model) }
         model.updates.onLaunch()
+    }
+    // Capture while the reader still has its foreground viewport, before system inset changes.
+    private var pausedTask: String? = null
+    override fun onPause() {
+        pausedTask = model.taskCheckpoint().encode()
+        super.onPause()
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("reading-task", pausedTask ?: model.taskCheckpoint().encode())
+        super.onSaveInstanceState(outState)
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -24,6 +36,10 @@ class MainActivity : ComponentActivity() {
         openIncomingLink(intent)
     }
     private fun openIncomingLink(intent: Intent) {
+        model.reminders.destination(intent)?.let { destination ->
+            model.requestNotice(destination)
+            return
+        }
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> if (intent.type == "text/plain") {
@@ -35,6 +51,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        pausedTask = null
         model.refreshAccount()
     }
 

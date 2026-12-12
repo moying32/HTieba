@@ -53,6 +53,8 @@ data class ReadingState(
     val onlyAuthor: Boolean = false,
     val positionRequest: Long = 0, val targetPostId: String = "",
     val firstLoadedPage: Int = 1,
+    val postPages: Map<String, Int> = emptyMap(),
+    val restoredPostId: String = "", val restoreOffset: Int = 0,
     val sort: ReplySort = ReplySort.Ascending, val appendError: String? = null,
 )
 enum class HomeTab(val title: String) { Feed("刷帖"), Browse("逛吧"), Compose("发帖"), Messages("消息"), Profile("我的") }
@@ -93,6 +95,10 @@ internal data class FontSettingsFeedback(val text: String, val isError: Boolean 
 
 class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     private val store = LocalStore(application)
+    internal val readingBackup = ReadingBackupController(viewModelScope, application.contentResolver, store) {
+        bookmarks = store.bookmarks()
+        history = store.history()
+    }
     private val updateRepository = UpdateRepository(application)
     internal val updates = UpdateController(viewModelScope, updateRepository,
         requireNotNull(AppVersion.parse(dev.hydrogen.tieba.BuildConfig.VERSION_NAME)),
@@ -140,6 +146,36 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         saveFilters(contentFilters.restoreAllThreads())
         messages.tryEmit("已取消隐藏 $count 篇帖子")
     }
+    internal val reminders = NoticeReminders(application)
+    private var pendingNotice: NoticeDestination? = null
+    internal fun requestNotice(destination: NoticeDestination) {
+        if (pending != null || composer != null || publishing != null) {
+            messages.tryEmit("有新的互动，请完成当前操作后在消息中查看")
+            return
+        }
+        pendingTask = null
+        pendingNotice = destination
+        refreshAccount()
+    }
+
+    private fun openPendingNotice(result: AccountState) {
+        val notice = pendingNotice ?: return
+        pendingNotice = null
+        if (!noticeOwnerActive(notice.owner, result, reminders.owner)) return
+        if (composer != null || publishing != null || pending != null) {
+            messages.tryEmit("有新的互动，请完成当前操作后在消息中查看")
+            return
+        }
+        if (notice.thread.toLongOrNull()?.let { it > 0 } == true) {
+            openThread(notice.thread)
+            if (notice.post.toLongOrNull()?.let { it > 0 } == true) jumpToPage(1, notice.post, notice.floor)
+        } else {
+            if (reading != null) closeThread()
+            navigateTab(HomeTab.Messages)
+            if (notice.kind in visibleNotices) selectInboxKind(notice.kind)
+        }
+    }
+
     private val api = TiebaApi(store.installationId)
     internal val privacy = PrivacyController(store, api, viewModelScope) { account.takeIf { it.loggedIn }?.uid }
     private var noticePreferenceRevision by mutableIntStateOf(0)
@@ -251,6 +287,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     private var floorJob: Job? = null
     private var composerFloorReturn: FloorState? = null
     private var accountJob: Job? = null
+    private var loggingOut = false
     private var interactionJob: Job? = null
     private var submissionJob: Job? = null
     private var submissionGeneration = 0L
@@ -527,6 +564,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         else -> "tab:${tab.name}"
     }
     private inline fun navigate(action: PageAction, block: () -> Unit) {
+        pendingTask = null
+        pendingNotice = null
         val from = pageRoute
         block()
         val to = pageRoute
@@ -707,7 +746,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         closeFloor()
         readingJob?.cancel()
         reading = ReadingState(id, summary)
-        summary?.let { history = store.rememberThread(it, history) }
+        summary?.let { history = store.rememberThread(it) }
         loadReplies(refresh = true)
     }
 
@@ -894,6 +933,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 if (reading?.id == current.id) reading = current.copy(summary = result.thread, posts = result.posts,
                     page = result.page, hasMore = result.hasMore, loading = false, loadingMore = false,
                     onlyAuthor = if (postId.isBlank()) current.onlyAuthor else false, firstLoadedPage = result.page,
+                    postPages = emptyMap(), restoredPostId = "", restoreOffset = 0,
                     positionRequest = current.positionRequest + 1, targetPostId = anchor, sort = sort, error = null, appendError = null)
                 if (postId.isNotBlank() && anchor.isBlank()) messages.tryEmit("已打开原帖，暂时无法定位到目标回复")
                 if (reading?.id == current.id && parent != null && parent.id != postId) {
@@ -917,6 +957,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 val result = api.detail(current.id, current.firstLoadedPage - 1, current.onlyAuthor, sort = current.sort)
                 if (reading?.id == current.id) reading = current.copy(
                     posts = (current.posts.filter { it.floor == 1 } + result.posts + current.posts).distinctBy { it.id },
+                    postPages = result.posts.associate { it.id to result.page } + current.posts.associate { it.id to current.firstLoadedPage } + current.postPages,
                     firstLoadedPage = result.page, loadingMore = false)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { if (reading?.id == current.id) {
@@ -1512,10 +1553,11 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     stream = stream.withThreadSummary(summary)
                     feed = feed.withThreadSummary(summary)
                 }
-                if (page == 1) history = store.rememberThread(summary, history)
+                if (page == 1) history = store.rememberThread(summary)
                 val posts = (if (refresh) emptyList() else latest.posts).appendUnique(result.posts, PostItem::id)
                 reading = ReadingState(current.id, summary, posts, result.page,
                     result.hasMore && (refresh || posts !== latest.posts), loading = false, onlyAuthor = current.onlyAuthor,
+                    postPages = if (refresh) emptyMap() else result.posts.associate { it.id to result.page } + latest.postPages,
                     positionRequest=current.positionRequest,targetPostId=current.targetPostId,
                     firstLoadedPage=if (refresh) 1 else current.firstLoadedPage, sort = current.sort, error = if (refresh) null else current.error)
                 enrichAuthor(summary)
@@ -1544,11 +1586,48 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleBookmark(thread: ThreadItem) {
-        val exists = bookmarks.any { it.id == thread.id }
-        if (!exists && bookmarks.size >= 1000) { messages.tryEmit("本地收藏已满，请先移除一些帖子"); return }
-        bookmarks = if (exists) bookmarks.filterNot { it.id == thread.id } else listOf(thread) + bookmarks
-        store.saveBookmarks(bookmarks)
-        messages.tryEmit(if (exists) "已移出本地收藏" else "已保存到本地收藏")
+        val updated = store.toggleBookmark(thread)
+        if (updated == null) { messages.tryEmit("本地收藏已满，请先移除一些帖子"); return }
+        bookmarks = updated
+        messages.tryEmit(if (updated.any { it.id == thread.id }) "已保存到本地收藏" else "已移出本地收藏")
+    }
+
+    private val backupDelegate = lazy {
+        BackupController(viewModelScope, getApplication<Application>().contentResolver, store, themeStore,
+            owner = { account.uid.takeIf { account.loggedIn && it.isNotBlank() } },
+            canRestore = { !themeBusy && !fontBusy && !fontsLoading && publishing?.sending != true &&
+                composer == null && !chats.sending && pending == null },
+            onAppearance = ::reloadAppearance, onDrafts = { publishing = null }, onChats = chats::onBackupRestored)
+    }
+
+    internal val backups by backupDelegate
+
+    private fun invalidatePrivateBackups() {
+        if (backupDelegate.isInitialized()) backups.accountChanged()
+    }
+
+    private fun reloadAppearance(packs: List<ThemePack>) {
+        customThemes = packs
+        customTheme = packs.firstOrNull { it.id == store.customThemeId }
+        theme = store.theme
+        visualStyle = store.visualStyle
+        accentColor = customTheme?.let(store::customAccent) ?: store.accentColor
+        glassPalette = store.glassPalette
+        glassTransparency = store.glassTransparency
+        navigationFadeEnabled = store.navigationFadeEnabled
+        customNavigationFadeTransparency = store.navigationFadeTransparency
+        reduceMotion = store.reduceMotion
+        richEffects = store.richEffects
+        largeText = store.largeText
+        textScale = store.textScale
+        interfaceScale = store.interfaceScale
+        scriptFontSettings = store.scriptFontSettings
+        autoHideNavigation = store.autoHideNavigation
+        showDecorativeBadges = store.showDecorativeBadges
+        imageQuality = store.imageQuality
+        feedImageQuality = store.feedImageQuality
+        recommendationLines = store.recommendationLines
+        recommendationMediaPercent = store.recommendationMediaPercent
     }
 
     fun setThemeMode(value: ThemeMode) { theme = value; store.theme = value }
@@ -1751,15 +1830,69 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun changeReduceMotion(value: Boolean) { reduceMotion = value; store.reduceMotion = value }
     fun changeAutoHideNavigation(value: Boolean) { autoHideNavigation = value; store.autoHideNavigation = value }
 
+    internal var activityAttached = false
+    private var pendingTask: TaskCheckpoint? = null
+    internal var visiblePost: (() -> Pair<String, Int>)? = null
+
+    internal fun taskCheckpoint(): TaskCheckpoint {
+        pendingTask?.let { return it }
+        val thread = reading
+        val (post, offset) = visiblePost?.invoke() ?: ("" to 0)
+        val item = thread?.posts?.firstOrNull { it.id == post }
+        val page = if (item == null || item.floor == 1) 1 else thread.postPages[post] ?: thread.firstLoadedPage
+        return TaskCheckpoint(account.uid.ifBlank { "guest" }, tab, thread?.id.orEmpty(), item?.id.orEmpty(), page,
+            if (item == null) 0 else offset, thread?.onlyAuthor == true, thread?.sort ?: ReplySort.Ascending,
+            thread == null && panel?.kind == PanelKind.Publish)
+    }
+
+    internal fun restoreTaskOnce(raw: String?) {
+        if (!activityAttached) pendingTask = TaskCheckpoint.decode(raw)
+    }
+
+    private fun resumeTask(uid: String) {
+        val task = pendingTask ?: return
+        pendingTask = null
+        if (!task.matches(uid) || pageRoute != "tab:Feed") return
+        navigateTab(task.tab)
+        if (task.publishing) {
+            openPublishing()
+            return
+        }
+        if (task.thread.isEmpty()) return
+        val state = ReadingState(task.thread, onlyAuthor = task.authorOnly, sort = task.sort)
+        reading = state
+        readingJob = viewModelScope.launch {
+            try {
+                val first = api.detail(task.thread, 1, task.authorOnly, sort = task.sort)
+                val page = if (task.page == 1) first else try {
+                    ReplyLocation.withRoot(first, api.detail(task.thread, task.page, task.authorOnly, sort = task.sort))
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { first }
+                if (reading?.id != task.thread) return@launch
+                val anchor = task.post.takeIf { id -> page.posts.any { it.id == id } }.orEmpty()
+                reading = state.copy(summary = page.thread, posts = page.posts, page = page.page,
+                    firstLoadedPage = page.page, hasMore = page.hasMore, loading = false,
+                    positionRequest = System.currentTimeMillis(), restoredPostId = anchor, restoreOffset = if (anchor.isEmpty()) 0 else task.offset)
+                if (task.post.isNotEmpty() && anchor.isEmpty()) messages.tryEmit("原来的楼层暂时不可用，已打开可读内容")
+                enrichAuthor(page.thread)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (reading?.id == task.thread) reading = state.copy(loading = false, error = friendly(e))
+            }
+        }
+    }
+
     fun refreshAccount() {
-        if (accountJob?.isActive == true || pending != null) return
+        if (loggingOut || accountJob?.isActive == true || pending != null) return
         val previous = account
         account = account.copy(loading = true, error = null)
         accountJob = viewModelScope.launch {
             try {
                 val result = api.account()
                 account = result
+                reminders.accountChanged(result.uid.takeIf { result.loggedIn }.orEmpty())
                 if (previous.uid != result.uid || previous.loggedIn != result.loggedIn) {
+                    invalidatePrivateBackups()
                     val guestReply = composer?.takeIf { result.loggedIn && it.owner == "guest" && reading?.id == it.thread.id }
                     val guestReplyFloor = composerFloorReturn
                     resetSubmissionAccount(result.uid)
@@ -1777,29 +1910,30 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     if (forumOpen) loadForum(true)
                     if (reading != null) loadReplies(true)
                 }
+                resumeTask(result.uid)
+                openPendingNotice(result)
                 prefetchSignStatuses()
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
                 // The identity is unverified. Do not keep another account's cached forums
                 // visible or let an older read repopulate them after this reset.
-                val message = friendly(error)
-                account = AccountState(error = message)
-                resetDiscovery(DiscoveryUiState(error = message))
+                clearUnverifiedAccount(friendly(error), error is LoginExpiredException)
             }
         }
     }
 
     fun logout() {
+        if (loggingOut) return
         if (pending != null) { messages.tryEmit("请等待当前操作结束"); return }
+        loggingOut = true
         accountJob?.cancel()
         closeComposer()
+        pendingNotice = null
+        resetSubmissionAccount("")
+        clearUnverifiedAccount(message = null, expired = true)
         BaiduSession.clear {
-            resetSubmissionAccount("")
-            chatJob?.cancel(); groupChats = GroupChatsState(); chats.bind(AccountState())
+            loggingOut = false
             account = AccountState()
-            resetSignStatuses()
-            followingJob?.cancel(); following = FeedState()
-            panelJob?.cancel(); panel = null; returns = emptyList()
             streamJob?.cancel(); stream = FeedState(); loadStream(true)
             reloadDiscoveryForAccount()
             loadForum(true)
@@ -2062,13 +2196,35 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun login() { webUrl = "https://wappass.baidu.com/passport/?login&tpl=tb&u=https%3A%2F%2Ftieba.baidu.com%2F" }
 
     private fun expireIfNeeded(error: Exception) {
+        if (loggingOut) return
         if (error is LoginExpiredException || error.cause is LoginExpiredException) {
-            val message = error.message ?: "登录已失效，请重新登录"
-            account = AccountState(error = message)
-            dismissForumExtras()
-            returns = returns.map { it.copy(forumExtras = null) }
-            resetDiscovery(DiscoveryUiState(error = message))
+            accountJob?.cancel()
+            clearUnverifiedAccount("登录已失效，请重新登录", expired = true)
         }
+    }
+
+    private fun clearUnverifiedAccount(message: String?, expired: Boolean) {
+        if (expired) reminders.disable()
+        invalidatePrivateBackups()
+        pendingTask = null
+        if (pendingNotice != null) messages.tryEmit("暂时无法确认账号，请稍后在消息中查看互动")
+        pendingNotice = null
+        account = AccountState(loading = loggingOut, error = message)
+        chatJob?.cancel()
+        groupChats = GroupChatsState()
+        chats.bind(account)
+        followingJob?.cancel()
+        following = FeedState()
+        resetSignStatuses()
+        dismissForumExtras()
+        panelJob?.cancel()
+        // Keep an active editor available in case saving its draft also failed.
+        panel = panel?.takeIf { it.kind == PanelKind.Publish && publishing != null }
+        returns = emptyList()
+        cloudSaved = emptyMap()
+        cloudWrite = null
+        cloudWriteVisible = false
+        resetDiscovery(DiscoveryUiState(error = message))
     }
 
     private fun friendly(error: Exception): String = when (error) {

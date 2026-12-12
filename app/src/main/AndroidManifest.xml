@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
         android:name=".HydrogenApplication"
         android:allowBackup="false"
@@ -12,6 +14,7 @@
         android:theme="@style/Theme.Hydrogen"
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
+        <service android:name=".data.NoticeJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Request the system photo picker backport on supported Google Play devices. -->
         <service android:name="com.google.android.gms.metadata.ModuleDependencies"
             android:enabled="false" android:exported="false" tools:ignore="MissingClass">

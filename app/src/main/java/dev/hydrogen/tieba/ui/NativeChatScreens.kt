@@ -1,6 +1,10 @@
 package dev.hydrogen.tieba.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
@@ -69,106 +73,46 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
         }
     }
     val conversations = showConversations || kind == null
-    BackHandler(enabled = showConversations && kind != null && model.pageRoute == "tab:Messages") {
+    val motion by rememberUpdatedState(LocalMotionEnabled.current)
+    val canReturnToNotices = showConversations && kind != null && model.pageRoute == "tab:Messages"
+    var gestureReturn by remember { mutableStateOf(false) }
+    val backPreview = rememberBackPreview(enabled = canReturnToNotices, routeKey = conversations) { gesture ->
+        gestureReturn = gesture
         showConversations = false
     }
-    Column(modifier) {
-        ScreenHeading(if (conversations) "会话" else "消息", onBack = if (conversations && kind != null) ({ showConversations = false }) else null, actions = {
-            if (!conversations) BubbleTextButton(onClick = { showConversations = true }) { Text("会话") }
-        })
-        if (!conversations) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                model.visibleNotices.forEach { category ->
-                    BubbleFilterChip(kind == category, { model.selectInboxKind(category) }, { Text(category.label) })
-                }
-                if (model.account.loggedIn) BubbleIconButton(onClick = { model.loadInbox(kind, refresh = true) },
-                    enabled = model.inboxPage(kind)?.loading != true) { ThemeIcon(Icons.Outlined.Refresh, "刷新通知") }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            listStates.SaveableStateProvider("$owner:${kind.name}") { InboxNotices(model, kind, bottomPadding) }
-        } else LazyColumn(Modifier.weight(1f), contentPadding = tabContentPadding(bottomPadding)) {
-            item("conversations") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("会话", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BubbleOutlinedButton(onClick = model::openPrivateMessages) { Text("打开官方私信网页") }
-                        BubbleTextButton(onClick = { chat.showDirectory() }) { Text("查找吧群") }
-                        if (chat.privateEnabled && PrivateChatConnection.ENABLED) {
-                            BubbleTextButton(onClick = { newPrivate = true }) { Text("新私信") }
-                        }
+    val back = editorBackAction(active = canReturnToNotices) {
+        gestureReturn = false
+        showConversations = false
+    }
+    AnimatedContent(targetState = conversations, modifier = modifier, label = "消息与会话", transitionSpec = {
+        when {
+            !motion -> EnterTransition.None togetherWith ExitTransition.None
+            !targetState && gestureReturn -> pageGestureExitTransition()
+            else -> pageSlideTransition(if (targetState) 1 else -1)
+        }.using(null)
+    }) { showChats ->
+        Column(Modifier.fillMaxSize().then(backPreview.layer(showChats)).themeCanvas()) {
+            ScreenHeading(if (showChats) "会话" else "消息", onBack = if (showChats && kind != null) back else null, actions = {
+                if (!showChats) BubbleTextButton(onClick = {
+                    gestureReturn = false
+                    showConversations = true
+                }) { Text("会话") }
+            })
+            if (showChats) listStates.SaveableStateProvider("$owner:conversations") {
+                ConversationList(model, bottomPadding, Modifier.weight(1f), filter, query, { filter = it }, { query = it },
+                    onNewPrivate = { newPrivate = true })
+            } else if (kind != null) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    model.visibleNotices.forEach { category ->
+                        BubbleFilterChip(kind == category, { model.selectInboxKind(category) }, { Text(category.label) })
                     }
-                    if (model.account.loggedIn) {
-                        AppTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                            label = { Text("搜索已加载的会话和消息") })
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("全部", "私信", "吧群", "本机未看").forEach { label ->
-                                BubbleFilterChip(filter == label, { filter = label }, { Text(label) })
-                            }
-                        }
-                    }
+                    if (model.account.loggedIn) BubbleIconButton(onClick = { model.loadInbox(kind, refresh = true) },
+                        enabled = model.inboxPage(kind)?.loading != true) { ThemeIcon(Icons.Outlined.Refresh, "刷新通知") }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                listStates.SaveableStateProvider("$owner:${kind.name}") { InboxNotices(model, kind, bottomPadding) }
             }
-            val visible = chat.conversations.filter { c ->
-                (filter != "私信" || c.room == null) && (filter != "吧群" || c.room != null) &&
-                    (filter != "本机未看" || c.messages.any { it.time > c.seen && it.senderId != model.account.uid }) &&
-                    (query.isBlank() || c.person.name.contains(query,true) || c.messages.any { it.text.contains(query,true) })
-            }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.messages.lastOrNull()?.time ?: 0 })
-            if(!model.account.loggedIn) item { EmptyState("登录后查看消息","私信与吧群均使用百度贴吧账号。",action = "登录",onAction = model::login) }
-            if(model.account.loggedIn) item {
-                Column(Modifier.padding(horizontal = 16.dp,vertical = 4.dp)) {
-                    Text(if (chat.privateEnabled && PrivateChatConnection.ENABLED)
-                        "旧版私信已开启，首次连接没有 HTTPS 保护；可在设置 → 账号关闭。" else
-                        "原生私信已关闭，仍可查看本机记录。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (filter != "私信") Text("吧群仅显示本机最近打开的会话。", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (filter == "私信" && chat.privateEnabled && chat.privateSyncedAt > 0) {
-                        Text("上次同步：${chatSyncTime(chat.privateSyncedAt)}", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            if(chat.groupsLoading) item {
-                Column {
-                    LoadingRow("同步最近群聊 ${chat.groupsProgress}/${chat.groupsTotal}")
-                    BubbleTextButton(onClick = chat::cancelGroupRefresh) { Text("停止本轮同步") }
-                }
-            }
-            if(chat.loading && chat.conversations.isEmpty()) item { LoadingRow("正在同步私信") }
-            chat.error?.let { error -> item { ChatError(error,chat::retryRead) } }
-            if (!chat.loading && chat.error == null && model.account.loggedIn && visible.isEmpty()) item {
-                when {
-                    query.isNotBlank() -> EmptyState("没有匹配的会话", "可换个关键词，或清除搜索查看已加载的记录。",
-                        action = "清除搜索", onAction = { query = "" })
-                    filter != "全部" -> EmptyState("没有符合筛选条件的会话", "可切回全部会话。",
-                        action = "查看全部", onAction = { filter = "全部" })
-                    else -> EmptyState("这里还没有会话", "可以用官方私信网页收发消息，或按吧名查找吧群。")
-                }
-            }
-            items(visible,key = { it.key }) { c ->
-                var menu by remember { mutableStateOf(false) }
-                Column {
-                    Row(Modifier.fillMaxWidth().navigationBubble().combinedClickable(onClick = { chat.select(c) },onLongClick = { menu = true })
-                        .heightIn(min = LocalTouchTarget.current).padding(horizontal = 12.dp,vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PersonAvatar(c.person,Modifier.size(42.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.person.name,Modifier.weight(1f),style = MaterialTheme.typography.titleSmall,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                                if(c.pinned) ThemeIcon(Icons.Outlined.PushPin,"已置顶",Modifier.size(13.dp))
-                                c.messages.lastOrNull()?.let { Text(relativeTime(it.time),style = MaterialTheme.typography.labelSmall,color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            }
-                            Text(if(c.draft.isNotEmpty()) "草稿 · ${c.draft}" else c.messages.lastOrNull()?.let(GroupChatRules::preview) ?: if(c.room != null) "吧群 · ${c.room.forum}吧" else "点击开始对话",
-                                style = MaterialTheme.typography.bodySmall,maxLines = 1,overflow = TextOverflow.Ellipsis,color = if(c.draft.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if(c.messages.any { it.time > c.seen && it.senderId != model.account.uid }) ThemeIcon(Icons.Outlined.Circle,"本机有未看的消息",Modifier.size(8.dp),tint = MaterialTheme.colorScheme.primary)
-                    }
-                    chat.groupErrors[c.key]?.let { ChatError(it,{ chat.refreshGroups(true) }) }
-                    BubbleDropdownMenu(menu,{ menu = false }) { BubbleMenuItem({ Text(if(c.pinned) "取消置顶" else "置顶会话") },{ chat.pin(c.key); menu = false }) }
-                }
-            }
-            if(model.account.loggedIn && chat.conversations.any { it.room != null }) item { BubbleTextButton(onClick = { chat.refreshGroups(true) },enabled = !chat.groupsLoading,modifier = Modifier.fillMaxWidth()) { Text("刷新最近群聊") } }
-            if(model.account.loggedIn) item { BubbleTextButton(onClick = { chat.refresh() },enabled = !chat.loading && chat.privateEnabled,modifier = Modifier.fillMaxWidth()) { Text(if(chat.loading) "同步中…" else "刷新私信") } }
         }
     }
     if(newPrivate) {
@@ -195,6 +139,104 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
                 if(chat.rooms.isEmpty() && !chat.directoryLoading && chat.directoryError == null) item { Text("输入吧名查看公开群列表",Modifier.padding(16.dp),style = MaterialTheme.typography.bodyMedium) }
             }
         }
+    }
+}
+
+@Composable
+private fun ConversationList(
+    model: TiebaViewModel,
+    bottomPadding: PaddingValues,
+    modifier: Modifier,
+    filter: String,
+    query: String,
+    onFilterChange: (String) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onNewPrivate: () -> Unit,
+) {
+    val chat = model.chats
+    val scroll = rememberLazyListState()
+    LazyColumn(modifier, state = scroll, contentPadding = tabContentPadding(bottomPadding)) {
+        item("conversations") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("会话", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BubbleOutlinedButton(onClick = model::openPrivateMessages) { Text("打开官方私信网页") }
+                    BubbleTextButton(onClick = { chat.showDirectory() }) { Text("查找吧群") }
+                    if (chat.privateEnabled && PrivateChatConnection.ENABLED) {
+                        BubbleTextButton(onClick = { onNewPrivate() }) { Text("新私信") }
+                    }
+                }
+                if (model.account.loggedIn) {
+                    AppTextField(query, onQueryChange, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("搜索已加载的会话和消息") })
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("全部", "私信", "吧群", "本机未看").forEach { label ->
+                            BubbleFilterChip(filter == label, { onFilterChange(label) }, { Text(label) })
+                        }
+                    }
+                }
+            }
+        }
+        val visible = chat.conversations.filter { c ->
+            (filter != "私信" || c.room == null) && (filter != "吧群" || c.room != null) &&
+                (filter != "本机未看" || c.messages.any { it.time > c.seen && it.senderId != model.account.uid }) &&
+                (query.isBlank() || c.person.name.contains(query,true) || c.messages.any { it.text.contains(query,true) })
+        }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.messages.lastOrNull()?.time ?: 0 })
+        if(!model.account.loggedIn) item { EmptyState("登录后查看消息","私信与吧群均使用百度贴吧账号。",action = "登录",onAction = model::login) }
+        if(model.account.loggedIn) item {
+            Column(Modifier.padding(horizontal = 16.dp,vertical = 4.dp)) {
+                Text(if (chat.privateEnabled && PrivateChatConnection.ENABLED)
+                    "旧版私信已开启，首次连接没有 HTTPS 保护；可在设置 → 账号关闭。" else
+                    "原生私信已关闭，仍可查看本机记录。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (filter != "私信") Text("吧群仅显示本机最近打开的会话。", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (filter == "私信" && chat.privateEnabled && chat.privateSyncedAt > 0) {
+                    Text("上次同步：${chatSyncTime(chat.privateSyncedAt)}", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if(chat.groupsLoading) item {
+            Column {
+                LoadingRow("同步最近群聊 ${chat.groupsProgress}/${chat.groupsTotal}")
+                BubbleTextButton(onClick = chat::cancelGroupRefresh) { Text("停止本轮同步") }
+            }
+        }
+        if(chat.loading && chat.conversations.isEmpty()) item { LoadingRow("正在同步私信") }
+        chat.error?.let { error -> item { ChatError(error,chat::retryRead) } }
+        if (!chat.loading && chat.error == null && model.account.loggedIn && visible.isEmpty()) item {
+            when {
+                query.isNotBlank() -> EmptyState("没有匹配的会话", "可换个关键词，或清除搜索查看已加载的记录。",
+                    action = "清除搜索", onAction = { onQueryChange("") })
+                filter != "全部" -> EmptyState("没有符合筛选条件的会话", "可切回全部会话。",
+                    action = "查看全部", onAction = { onFilterChange("全部") })
+                else -> EmptyState("这里还没有会话", "可以用官方私信网页收发消息，或按吧名查找吧群。")
+            }
+        }
+        items(visible,key = { it.key }) { c ->
+            var menu by remember { mutableStateOf(false) }
+            Column {
+                Row(Modifier.fillMaxWidth().navigationBubble().combinedClickable(onClick = { chat.select(c) },onLongClick = { menu = true })
+                    .heightIn(min = LocalTouchTarget.current).padding(horizontal = 12.dp,vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PersonAvatar(c.person,Modifier.size(42.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.person.name,Modifier.weight(1f),style = MaterialTheme.typography.titleSmall,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                            if(c.pinned) ThemeIcon(Icons.Outlined.PushPin,"已置顶",Modifier.size(13.dp))
+                            c.messages.lastOrNull()?.let { Text(relativeTime(it.time),style = MaterialTheme.typography.labelSmall,color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                        Text(if(c.draft.isNotEmpty()) "草稿 · ${c.draft}" else c.messages.lastOrNull()?.let(GroupChatRules::preview) ?: if(c.room != null) "吧群 · ${c.room.forum}吧" else "点击开始对话",
+                            style = MaterialTheme.typography.bodySmall,maxLines = 1,overflow = TextOverflow.Ellipsis,color = if(c.draft.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if(c.messages.any { it.time > c.seen && it.senderId != model.account.uid }) ThemeIcon(Icons.Outlined.Circle,"本机有未看的消息",Modifier.size(8.dp),tint = MaterialTheme.colorScheme.primary)
+                }
+                chat.groupErrors[c.key]?.let { ChatError(it,{ chat.refreshGroups(true) }) }
+                BubbleDropdownMenu(menu,{ menu = false }) { BubbleMenuItem({ Text(if(c.pinned) "取消置顶" else "置顶会话") },{ chat.pin(c.key); menu = false }) }
+            }
+        }
+        if(model.account.loggedIn && chat.conversations.any { it.room != null }) item { BubbleTextButton(onClick = { chat.refreshGroups(true) },enabled = !chat.groupsLoading,modifier = Modifier.fillMaxWidth()) { Text("刷新最近群聊") } }
+        if(model.account.loggedIn) item { BubbleTextButton(onClick = { chat.refresh() },enabled = !chat.loading && chat.privateEnabled,modifier = Modifier.fillMaxWidth()) { Text(if(chat.loading) "同步中…" else "刷新私信") } }
     }
 }
 
