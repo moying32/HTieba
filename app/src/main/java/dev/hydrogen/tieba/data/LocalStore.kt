@@ -48,8 +48,9 @@ class LocalStore(context: Context) {
     fun chatSeen(owner: String, key: String): Long = preferences.getLong("chat_seen:$owner:$key", 0L)
     fun saveChatSeen(owner: String, key: String, time: Long) { preferences.edit().putLong("chat_seen:$owner:$key", time).apply() }
     var legacyPrivateChat: Boolean
-        get() = preferences.getBoolean("legacy_private_chat", true)
-        set(value) { preferences.edit().putBoolean("legacy_private_chat", value).apply() }
+        // Upgrade requires a new opt-in because previous versions enabled this by default.
+        get() = preferences.getBoolean("legacy_private_chat_opt_in", false)
+        set(value) { preferences.edit().putBoolean("legacy_private_chat_opt_in", value).apply() }
     // An installation identifier, independent of hardware IDs and other apps.
     val installationId: String
         get() = preferences.getString("installation_id", null) ?: java.util.UUID.randomUUID().toString().also {
@@ -161,6 +162,18 @@ class LocalStore(context: Context) {
         val array = JSONArray(preferences.getString("search_history", "[]"))
         (0 until array.length()).map { array.getString(it) }
     }.getOrDefault(emptyList())
+    internal fun forumSearchHistory(forum: String): List<String> = runCatching {
+        val history = JSONArray(preferences.getString("forum_search:$forum", "[]"))
+        (0 until history.length()).map { history.getString(it) }
+    }.getOrDefault(emptyList())
+    internal fun rememberForumSearch(forum: String, query: String) {
+        val history = (listOf(query) + forumSearchHistory(forum)).distinct().take(20)
+        preferences.edit().putString("forum_search:$forum", JSONArray(history).toString()).apply()
+    }
+    internal fun clearForumSearchHistory(forum: String) {
+        preferences.edit().remove("forum_search:$forum").apply()
+    }
+
     fun rememberSearch(query: String) { preferences.edit().putString("search_history", JSONArray((listOf(query) + searchHistory()).distinct().take(20)).toString()).apply() }
     fun clearSearchHistory() { preferences.edit().remove("search_history").apply() }
     fun removeHistory(ids: Set<String>): List<ThreadItem> = synchronized(readingLock) {
@@ -209,6 +222,13 @@ class LocalStore(context: Context) {
     fun commentImages(key: String): List<DraftImage> = runCatching {
         DraftAttachments.decode(JSONArray(preferences.getString("draft_images:$key", "[]")), DraftAttachments.ReplyLimit)
     }.getOrDefault(emptyList())
+
+    internal fun commentAttachmentUris(): Set<String> = preferences.all.asSequence()
+        .filter { it.key.startsWith("draft_images:") }.mapNotNull { it.value as? String }
+        .flatMap { encoded ->
+            runCatching { DraftAttachments.decode(JSONArray(encoded), DraftAttachments.ReplyLimit) }
+                .getOrDefault(emptyList()).asSequence()
+        }.map(DraftImage::uri).toSet()
 
     fun saveCommentDraft(key: String, text: String, images: List<DraftImage>) {
         preferences.edit().writeCommentDraft(key, text, images).apply()

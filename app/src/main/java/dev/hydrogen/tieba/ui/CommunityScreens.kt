@@ -23,12 +23,28 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.hydrogen.tieba.data.*
+import dev.hydrogen.tieba.ui.theme.HydrogenTokens as Design
 
 @Composable
 fun ProfileNumbers(profile: UserProfile?, onFollows: () -> Unit, onFans: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         BubbleTextButton(onClick = onFollows, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("${profile?.follows?.let(::compactNumber) ?: "—"} 关注") }
         BubbleTextButton(onClick = onFans, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text("${profile?.fans?.let(::compactNumber) ?: "—"} 粉丝") }
+    }
+}
+
+
+@Composable
+private fun FollowedForumTile(forum: ForumItem, pinned: Boolean, onOpen: () -> Unit, onPin: () -> Unit, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Design.space4)) {
+        Column(Modifier.weight(1f).fillMaxWidth().bubbleBackground(MaterialTheme.shapes.large).clickable(onClick = onOpen)
+            .padding(Design.space12), verticalArrangement = Arrangement.spacedBy(Design.space4)) {
+            PersonAvatar(Person(name = forum.name, avatar = forum.avatar), Modifier.size(36.dp), decorative = true)
+            Text("${forum.name}吧", style = MaterialTheme.typography.titleMedium)
+            if (forum.description.isNotBlank()) Text(forum.description, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        FormAction(if (pinned) "取消置顶" else "置顶", onPin, Modifier.fillMaxWidth())
     }
 }
 
@@ -53,7 +69,8 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
         editorBackAction(active = model.pageRoute == "panel:${state.key}", onLeave = model::closePanel)
     } else model::closePanel
     if (state.kind == PanelKind.Search) {
-        SearchScreen(model, state, modifier, onImage, onBack = closePanel)
+        if (state.forumSearch != null) ForumSearchScreen(model, state, modifier, closePanel)
+        else SearchScreen(model, state, modifier, onImage, onBack = closePanel)
         return
     }
     var deleting by remember(state.key) { mutableStateOf<UserContent?>(null) }
@@ -62,6 +79,8 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
     val showProfileForums = state.kind == PanelKind.User && state.profileSection == ProfileSection.Forums
     val listStates = rememberSaveableStateHolder()
     val profile = state.profile.takeIf { state.kind == PanelKind.User }
+    var showActivity by rememberSaveable(state.key) { mutableStateOf(false) }
+    if (showActivity && profile != null) PublicActivityDialog(model, state.uid) { showActivity = false }
     val own = state.uid == model.account.uid && model.account.loggedIn
     Column(modifier) {
         ScreenHeading(state.kind.label, closePanel, actions = {
@@ -85,6 +104,7 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
                             if (profile.introduction.isNotBlank()) Text(profile.introduction, modifier = Modifier.padding(top = 8.dp))
                             val metadata = listOf("贴吧 ID ${profile.person.id}", profile.age.takeIf { it.isNotBlank() }?.let { "吧龄 $it" }, profile.location.takeIf { it.isNotBlank() }).filterNotNull()
                             Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            BubbleTextButton(onClick = { showActivity = true }) { Text("公开发言分析") }
                             ProfileNumbers(profile, { model.openPanel(PanelKind.People, state.uid) }, { model.openPanel(PanelKind.Fans, state.uid) })
                             if (!own) BubbleOutlinedButton(onClick = { model.followUser(profile) }, enabled = model.pending == null, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) {
                                 Text(if (model.pending == "user:${profile.person.id}") "处理中" else if (profile.followed) "已关注 · 取消关注" else "关注用户")
@@ -133,16 +153,40 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
                         ForumRow(forum.copy(description = level.orEmpty())) { model.openForum(forum.name) }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    if (state.kind == PanelKind.Forums) items(state.forums, key = { "${it.id}:${it.name}" }) { forum ->
+                    if (state.kind == PanelKind.Forums) {
+                        val preferences = model.discoveryPreferences
+                        val forums = state.forums.sortedByDescending { preferences.pinned(state.uid, it.name) }
+                        item("forum-layout") {
+                            PreferenceSwitch("网格显示", "用双列显示已关注的吧", preferences.forumGrid) { preferences.forumGrid = it }
+                        }
+                        if (preferences.forumGrid) items(forums.chunked(2), key = { row -> "grid:${row.first().searchKey()}" }) { row ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = Design.pageInset, vertical = Design.space4)
+                                .height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Design.space8)) {
+                                row.forEach { forum ->
+                                    FollowedForumTile(
+                                        forum = forum,
+                                        pinned = preferences.pinned(state.uid, forum.name),
+                                        onOpen = { model.openForum(forum.name) },
+                                        onPin = { preferences.togglePin(state.uid, forum.name) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    )
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        } else items(forums, key = { "${it.id}:${it.name}" }) { forum ->
                         Column {
                             ForumRow(forum) { model.openForum(forum.name) }
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+                                BubbleTextButton(onClick = { preferences.togglePin(state.uid, forum.name) }) {
+                                    Text(if (preferences.pinned(state.uid, forum.name)) "取消置顶" else "置顶")
+                                }
                                 BubbleTextButton(onClick = { model.openForum(forum.name); model.forumInfoOpen = true }) { Text("资料 / 管理关注") }
-                                BubbleTextButton(onClick = { model.signForum(forum.name) }, enabled = model.pending == null && !model.isForumSigned(forum.name)) {
+                                BubbleTextButton(onClick = { model.signForum(forum.name) }, enabled = !model.accountReadOnly && model.pending == null && !model.isForumSigned(forum.name)) {
                                     Text(if (model.pending == "sign:${forum.name}") "签到中" else if (model.isForumSigned(forum.name)) "今日已签到" else "签到")
                                 }
                             }
                         }
+                    }
                     }
                     items(state.results.threads, key = { it.id }) { FeedThread(model, it, onImage) }
                     items(state.results.forums, key = { "${it.id}:${it.name}" }) { ForumRow(it) { model.openForum(it.name) } }

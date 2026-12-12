@@ -64,7 +64,7 @@ val LocalOpenVideo = staticCompositionLocalOf<(VideoSource) -> Unit> { {} }
 
 @OptIn(ExperimentalTelephotoApi::class)
 @Composable
-fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality,
+internal fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality, stickers: StickerController,
     resolveSources: suspend (ImageGallery) -> ImageGallery, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val pager = rememberPagerState(initialPage = gallery.initialIndex) { gallery.sources.size }
@@ -251,6 +251,23 @@ fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality,
                                     val original = pager.currentPage in originalPages || defaultQuality == ImageQuality.Original
                                     ThemeIcon(if (original) Icons.Outlined.Hd else Icons.Outlined.Image,
                                         if (original) "恢复设置画质" else "查看高清原图")
+                                }
+                                val current = resolved.sources[pager.currentPage]
+                                val stickerId = remember(gallery, pager.currentPage) { gallery.sources[pager.currentPage].stickerId() }
+                                val saved = stickers.entries.any { it.id == stickerId }
+                                BubbleIconButton(enabled = stickerId != null && !stickers.busy, onClick = {
+                                    val id = stickerId ?: return@BubbleIconButton
+                                    val feedback: (String) -> Unit = { message -> scope.launch { snack.showSnackbar(message) } }
+                                    if (saved) stickers.remove(id, feedback)
+                                    else {
+                                        val address = current.downloadAddress(allowOnlyKnownAddress = true)
+                                            ?: current.previewUrl(ImageQuality.Medium)
+                                        stickers.save(id, ImageSource(address), feedback)
+                                    }
+                                }) {
+                                    if (stickers.busy) AppCircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    else ThemeIcon(if (saved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                        if (saved) "移除收藏表情" else "收藏为表情")
                                 }
                                 BubbleIconButton(
                                     enabled = !saving && !findingDownload && pendingDownload == null && !resolving,

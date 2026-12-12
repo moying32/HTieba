@@ -8,6 +8,11 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 
 class HydrogenApplication : Application(), SingletonImageLoader.Factory {
+    override fun onCreate() {
+        super.onCreate()
+        dev.hydrogen.tieba.data.AccountWritePolicy.initialize(this)
+    }
+
     fun clearImageMemory() {
         SingletonImageLoader.get(this).memoryCache?.clear()
     }

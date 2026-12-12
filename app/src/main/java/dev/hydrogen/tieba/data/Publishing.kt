@@ -151,7 +151,7 @@ internal object PublishingImageFormat {
         (header[20].toInt() and 0x02) != 0
 }
 
-private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray = ByteArrayOutputStream().use { output ->
+internal fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray = ByteArrayOutputStream().use { output ->
     val buffer = ByteArray(minOf(limit, 16 * 1024))
     while (output.size() < limit) {
         val count = read(buffer, 0, minOf(buffer.size, limit - output.size()))

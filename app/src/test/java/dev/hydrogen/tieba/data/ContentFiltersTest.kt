@@ -78,4 +78,27 @@ class ContentFiltersTest {
         assertTrue(rules.hides(thread))
         assertEquals(setOf("10"), ContentFilters.decode("""{"threads":["10"],"threadTitles":[]}""").threads)
     }
+
+    @Test fun commentRulesMatchTextAcrossPartsWithoutHidingTheOriginalPost() {
+        val rules = ContentFilters().addCommentKeyword("发广告", false).addCommentKeyword("offer[0-9]+", true)
+        val post = PostItem("51", 2, Person(), listOf(ContentPart(text = "发"), ContentPart(text = "广告")), 0, 0, 0)
+        assertTrue(rules.hidesComment(post))
+        assertFalse(rules.hidesComment(post.copy(floor = 1)))
+        assertTrue(rules.hidesComment(post.copy(floor = 1), nested = true))
+        assertTrue(rules.hidesComment(post.copy(content = listOf(ContentPart(text = "OFFER42")))))
+        assertFalse(rules.hidesComment(post.copy(content = listOf(ContentPart(link = "https://example.org/offer42")))))
+        assertFalse(rules.hides(thread.copy(title = "发广告")))
+    }
+
+    @Test fun invalidOrDuplicateRulesAreRejectedWithoutLosingExistingFilters() {
+        val rules = ContentFilters(threads = setOf("10")).addCommentKeyword("  正常规则  ", false)
+        assertNotNull(rules.commentKeywordError("(?=a)", true))
+        assertNotNull(rules.commentKeywordError("正常规则", false))
+        assertNotNull(rules.commentKeywordError("a".repeat(CommentKeyword.MaxLength + 1), false))
+        val restored = ContentFilters.decode(rules.encode())
+        assertEquals(rules, restored)
+        val mixed = ContentFilters.decode("""{"threads":["10"],"commentKeywords":[null,{"text":"[","regex":true},{"text":"保留"}]}""")
+        assertEquals(setOf("10"), mixed.threads)
+        assertEquals(listOf("保留"), mixed.commentKeywords.map { it.text })
+    }
 }

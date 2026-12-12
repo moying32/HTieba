@@ -187,6 +187,10 @@ internal fun tabContentPadding(scaffoldPadding: PaddingValues): PaddingValues {
 
 @Composable
 fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {}) {
+    val entries = model.discoveryPreferences.visibleTabs
+    if (entries.isEmpty()) return
+    val activeIndex = entries.indexOf(model.tab).coerceAtLeast(0)
+    val regularOrder = entries == HomeTab.entries
     val motion = LocalMotionEnabled.current
     val design = currentDesign
     val rich = LocalRichEffects.current
@@ -195,15 +199,15 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
     val labelOpacity = navigationFadeOpacity(model.navigationFadeEnabled && rich && style != VisualStyle.Pixel, model.navigationFadeTransparency)
     // The drawing and the gesture share one rendered position. Grabbing a spring
     // never replays its target, and releasing doesn't wait for a snap coroutine.
-    var position by remember { mutableFloatStateOf(model.tab.ordinal.toFloat()) }
+    var position by remember { mutableFloatStateOf(activeIndex.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     var releaseVelocity by remember { mutableFloatStateOf(0f) }
     var settle by remember { mutableIntStateOf(0) }
     val stretch = animateFloatAsState(if (motion && dragging && design.finish == SurfaceFinish.Liquid) .065f else 0f,
         tween(if (motion) 120 else 0, easing = HydrogenMotion.EaseOut), label = "导航透镜形变")
-    LaunchedEffect(model.tab, dragging, settle, motion) {
+    LaunchedEffect(activeIndex, dragging, settle, motion) {
         if (!dragging) {
-            val target = model.tab.ordinal.toFloat()
+            val target = activeIndex.toFloat()
             val velocity = releaseVelocity
             releaseVelocity = 0f
             if (!motion) position = target
@@ -223,18 +227,18 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
         val targetPx = with(density) { target.roundToPx() }
         val columns = NavigationPhysics.columns(usableWidth, targetPx,
             with(density) { 16.dp.roundToPx() * 2 + 5.dp.roundToPx() * 2 })
-        val compact = columns < HomeTab.entries.size
+        val compact = columns < entries.size
         val inset = if (compact) 0.dp else 5.dp
         val group = Modifier.padding(horizontal = if (compact) 0.dp else 16.dp, vertical = 9.dp)
         GlassPanel(group.widthIn(max = 500.dp).fillMaxWidth(), backdrop = !compact, liquid = !compact, tintStrength = NavigationGlassTintStrength,
             shapeOverride = if (compact) null else outerShape) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(inset)
                 .onFocusChanged { onFocusChanged(it.hasFocus) }.focusGroup().selectableGroup()) {
-                val slot = maxWidth / HomeTab.entries.size
+                val slot = maxWidth / entries.size
                 val slotPx = with(LocalDensity.current) { slot.toPx() }
                 val insetPx = with(LocalDensity.current) { 2.dp.toPx() }
                 val tint = MaterialTheme.colorScheme.surface
-                if (!compact) Box(Modifier.matchParentSize()) {
+                if (!compact && model.tab in entries) Box(Modifier.matchParentSize()) {
                     Box(Modifier.width((slot - 4.dp).coerceAtLeast(0.dp)).fillMaxHeight().graphicsLayer {
                         translationX = direction * (position * slotPx + insetPx)
                         scaleX = 1f + stretch.value
@@ -249,7 +253,7 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
                             Brush.verticalGradient(listOf(Color.White.copy(alpha = .78f), tint.copy(alpha = .16f))), lensShape)
                             else Modifier))
                 }
-                val drag = if (compact) Modifier else Modifier.pointerInput(slotPx, motion, direction) {
+                val drag = if (compact || entries.count { it != HomeTab.Compose } < 2) Modifier else Modifier.pointerInput(slotPx, motion, direction, entries) {
                     if (slotPx <= 0f) return@pointerInput
                     val tracker = VelocityTracker()
                     var rawPosition = 0f
@@ -257,8 +261,12 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
                     fun finish(cancelled: Boolean, up: Long = lastMove) {
                         val velocity = if (cancelled) 0f else NavigationPhysics.liftVelocity(
                             (direction * tracker.calculateVelocity().x / slotPx).coerceIn(-15f, 15f), lastMove, up)
-                        val destination = if (cancelled) model.tab else NavigationPhysics.destination(rawPosition, velocity, model.tab)
-                        releaseVelocity = NavigationPhysics.renderedVelocity(rawPosition, velocity)
+                        val destination = when {
+                            cancelled -> model.tab
+                            regularOrder -> NavigationPhysics.destination(rawPosition, velocity, model.tab)
+                            else -> NavigationPhysics.configuredDestination(rawPosition, velocity, entries, model.tab)
+                        }
+                        releaseVelocity = NavigationPhysics.renderedVelocity(rawPosition, velocity, entries.lastIndex.toFloat())
                         dragging = false
                         settle++
                         if (!cancelled && destination != model.tab) model.navigateTab(destination)
@@ -267,7 +275,7 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
                         detectDragGestures(
                             orientationLock = Orientation.Horizontal, shouldAwaitTouchSlop = { true },
                             onDragStart = { down, _, _ ->
-                                rawPosition = NavigationPhysics.unresist(position)
+                                rawPosition = NavigationPhysics.unresist(position, entries.lastIndex.toFloat())
                                 tracker.resetTracking()
                                 tracker.addPosition(down.uptimeMillis, down.position)
                                 lastMove = down.uptimeMillis
@@ -277,7 +285,7 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
                                 change.consume()
                                 if (delta.x != 0f) lastMove = change.uptimeMillis
                                 rawPosition += direction * delta.x / slotPx
-                                position = NavigationPhysics.resist(rawPosition)
+                                position = NavigationPhysics.resist(rawPosition, entries.lastIndex.toFloat())
                                 tracker.addPosition(change.uptimeMillis, change.position)
                             },
                             onDragEnd = { up -> finish(false, up.uptimeMillis) }, onDragCancel = { finish(true) },
@@ -286,17 +294,16 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
                         if (dragging) finish(true)
                     }
                 }
-                val entries = HomeTab.entries
                 val items = if (compact) entries.chunked(columns) else listOf(entries)
                 Column(Modifier.fillMaxWidth().then(drag)) {
                     items.forEach { row ->
-                        val sideWeight = (columns - row.size) / 2f
+                        val sideWeight = if (compact) (columns - row.size) / 2f else 0f
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             if (sideWeight > 0f) Spacer(Modifier.weight(sideWeight))
                             row.forEach { destination ->
                                 key(destination) {
                                     NavigationEntry(destination, model.tab == destination, Modifier.weight(1f), lensShape,
-                                        compact, labelOpacity, coverage = { NavigationPhysics.labelCoverage(position, destination.ordinal) },
+                                        compact, labelOpacity, coverage = { NavigationPhysics.labelCoverage(position, entries.indexOf(destination)) },
                                         onClick = { model.navigateTab(destination) })
                                 }
                             }

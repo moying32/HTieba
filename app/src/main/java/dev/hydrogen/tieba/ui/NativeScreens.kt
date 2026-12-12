@@ -49,11 +49,17 @@ import dev.hydrogen.tieba.data.VideoSource
 import dev.hydrogen.tieba.data.IdentitySurface
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+internal val LocalColoredHeader = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 fun ScreenHeading(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = if (onBack == null) 20.dp else 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val colors = MaterialTheme.colorScheme
+    val colored = LocalColoredHeader.current
+    Row(Modifier.fillMaxWidth().background(if (colored) colors.primaryContainer else Color.Transparent)
+        .heightIn(min = 58.dp).padding(start = if (onBack == null) 20.dp else 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) BubbleIconButton(onClick = onBack) { ThemeIcon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (colored) colors.onPrimaryContainer else androidx.compose.material3.LocalContentColor.current)
         actions()
     }
 }
@@ -99,18 +105,27 @@ private fun rememberVisibleThreads(threads: List<ThreadItem>, filters: ContentFi
 
 @Composable
 fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, bottomPadding: PaddingValues, autoHideHeader: Boolean = true) {
+    val preferences = model.discoveryPreferences
     val following = model.followingSelected
     val feed = if (following) model.following else model.stream
     val load: (Boolean) -> Unit = { refresh -> if (following) model.loadFollowing(refresh) else model.loadStream(refresh) }
     val header = rememberBrowsingHeaderState(autoHideHeader)
-    Column(modifier.nestedScroll(header.connection)) {
+    Box(modifier) {
+    Column(Modifier.fillMaxSize().nestedScroll(header.connection)) {
         BrowsingHeader(header) {
         ScreenHeading("氢贴吧", actions = {
             BubbleIconButton(onClick = onSearch, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Search, "搜索吧名或帖子链接", Modifier.size(28.dp)) }
             BubbleIconButton(onClick = { load(true) }, enabled = !feed.loading, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Refresh, if (following) "刷新关注动态" else "刷新推荐", Modifier.size(28.dp)) }
         })
+        if (preferences.userLookup || preferences.hotEntry) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (preferences.userLookup) BubbleTextButton(onClick = { model.openUserLookup() }) { Text("按 UID 查人") }
+                if (preferences.hotEntry) BubbleTextButton(onClick = onSearch) { Text("热榜") }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             listOf("推荐", "关注").forEachIndexed { index, label ->
+                if ((index == 0 && !preferences.recommendation) || (index == 1 && !preferences.following)) return@forEachIndexed
                 val active = following == (index == 1)
                 Column(Modifier.padding(horizontal = 3.dp, vertical = 3.dp).widthIn(min = 74.dp).heightIn(min = LocalTouchTarget.current)
                     .bubbleBackground(selected = active).selectable(selected = active, role = Role.Tab) { model.selectFeed(index == 1) }
@@ -167,6 +182,14 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
             }
         }
     }
+    if (preferences.floatingRefresh) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomPadding.calculateBottomPadding() + 16.dp)) {
+            androidx.compose.material3.FloatingActionButton(onClick = { if (!feed.loading) load(true) }) {
+                ThemeIcon(Icons.Outlined.Refresh, "刷新动态")
+            }
+        }
+    }
+    }
 }
 
 @Composable
@@ -180,7 +203,7 @@ fun ForumScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState
         BrowsingHeader(header) {
         ScreenHeading("${forumName}吧", onBack = model::closeForum, actions = {
             BubbleIconButton(onClick = { model.forumInfoOpen = true }) { ThemeIcon(Icons.Outlined.Info, "查看吧资料") }
-            BubbleIconButton(onClick = onSearch, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Search, "搜索贴吧", Modifier.size(28.dp)) }
+            BubbleIconButton(onClick = onSearch, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Search, "吧内搜索", Modifier.size(28.dp)) }
             BubbleIconButton(onClick = { model.loadForum(true) }, enabled = !feed.loading, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Refresh, "刷新帖子", Modifier.size(28.dp)) }
         })
         }

@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val previewSigning = providers.gradleProperty("htiebaPreviewSigning").orNull == "true"
+val managedSigning = providers.gradleProperty("htiebaManagedSigning").orNull == "true"
+require(!(previewSigning && managedSigning)) { "Choose only one HTieba signing mode." }
+
 android {
     namespace = "dev.hydrogen.tieba"
     compileSdk = 36
@@ -13,17 +17,35 @@ android {
         applicationId = "dev.hydrogen.tieba"
         minSdk = 26
         targetSdk = 36
-        versionCode = 66
-        versionName = "0.9.2"
+        versionCode = 73
+        versionName = "0.9.4-rc.3"
     }
 
     buildFeatures { compose = true; buildConfig = true }
+    if (managedSigning) {
+        signingConfigs.create("managedRelease") {
+            fun secret(name: String): String = providers.environmentVariable(name).orNull
+                ?.takeIf { it.isNotBlank() } ?: error("Missing signing environment variable $name")
+            val keyStore = file(secret("HTIEBA_KEYSTORE"))
+            require(keyStore.isFile) { "HTIEBA_KEYSTORE must be an existing file." }
+            require(!keyStore.canonicalFile.toPath().startsWith(rootProject.projectDir.canonicalFile.toPath())) {
+                "Keep the managed keystore outside the source tree."
+            }
+            storeFile = keyStore
+            storePassword = secret("HTIEBA_STORE_PASSWORD")
+            keyAlias = secret("HTIEBA_KEY_ALIAS")
+            keyPassword = secret("HTIEBA_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            when {
+                previewSigning -> signingConfig = signingConfigs.getByName("debug")
+                managedSigning -> signingConfig = signingConfigs.getByName("managedRelease")
+            }
         }
     }
     compileOptions {
@@ -54,6 +76,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("com.google.re2j:re2j:1.8")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")

@@ -30,6 +30,17 @@ class ThreadPresentationTest {
         assertEquals(listOf(ThreadRows.Heading, ThreadRows.Empty), ThreadRows.keys(null, emptyList(), true, false, false, false))
     }
 
+    @Test fun pollAppearsOnceAfterRootOrFallbackHeadingBeforeReplies() {
+        val withRoot = ThreadRows.keys("1", listOf("2"), hasTitle = true, hasRefreshError = false,
+            loading = false, canLoadEarlier = false, hasPoll = true)
+        assertEquals(listOf("post:1", ThreadRows.Poll, ThreadRows.Sort, "post:2", ThreadRows.Footer), withRoot)
+        assertEquals(3, ThreadRows.position(withRoot, "2", false))
+
+        val withoutRoot = ThreadRows.keys(null, listOf("2"), hasTitle = true, hasRefreshError = false,
+            loading = false, canLoadEarlier = false, hasPoll = true)
+        assertEquals(listOf(ThreadRows.Heading, ThreadRows.Poll, ThreadRows.Sort, "post:2", ThreadRows.Footer), withoutRoot)
+    }
+
     @Test fun postIdentityPrioritizesRealRolesAndHonorsBadgePreferences() {
         val person = Person(role = "吧务", levelName = "常驻吧友", badges = listOf(
             UserBadge("隐藏", "", surfaces = setOf(IdentitySurface.Feed)), UserBadge("贡献者", "")))

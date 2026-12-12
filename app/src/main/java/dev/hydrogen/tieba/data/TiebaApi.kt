@@ -180,13 +180,13 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
         return ReplyLocation.resolveParent(parent, locator.posts)
     }
 
-    internal suspend fun request(path: String, extra: Map<String, String>, authenticated: Boolean = false, commonFields: Boolean = true, session: WriteSession? = null): JSONObject {
+    internal suspend fun request(path: String, extra: Map<String, String>, authenticated: Boolean = false, commonFields: Boolean = true, session: WriteSession? = null, anonymous: Boolean = false): JSONObject {
         session?.requireCurrent()
         val parameters = sortedMapOf<String, String>()
         if (commonFields) parameters.putAll(mapOf("_client_type" to "2", "_client_version" to "12.35.1.0"))
         parameters.putAll(extra)
         if (session != null) parameters["BDUSS"] = session.bduss
-        else if (BaiduSession.hasLoginCookie()) parameters["BDUSS"] = BaiduSession.cookie("BDUSS")
+        else if (!anonymous && BaiduSession.hasLoginCookie()) parameters["BDUSS"] = BaiduSession.cookie("BDUSS")
         val sign = NativeProtocol.sign(parameters)
         val body = FormBody.Builder().apply {
             parameters.forEach { (key, value) -> add(key, value) }
@@ -197,7 +197,7 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
             .header("User-Agent", "bdtb for Android ${parameters["_client_version"]}")
             .header("Accept", "application/json")
         if (!authenticated && session != null) builder.header("Cookie", session.cookies)
-        else if (!authenticated && BaiduSession.hasLoginCookie()) builder.header("Cookie", BaiduSession.cookies())
+        else if (!anonymous && !authenticated && BaiduSession.hasLoginCookie()) builder.header("Cookie", BaiduSession.cookies())
         val response = execute(builder.post(body).build())
         return withContext(Dispatchers.Default) {
             val data = parseJson(response)
@@ -223,6 +223,7 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
 
     private suspend fun <T> executeResponse(request: Request, read: (Response) -> T): T =
         suspendCancellableCoroutine { continuation ->
+            if (AccountWritePolicy.isMutation(request.url.encodedPath)) AccountWritePolicy.requireWritable()
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -282,8 +283,8 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
             views = CommunityParser.views(data), mediaCount = maxOf(media.size, data.optInt("media_num")),
             video = MediaParser.video(data.optJSONObject("video_info")),
             videoCover = IdentityParser.imageUrl(CommunityParser.text(data.optJSONObject("video_info"), "thumbnail_url", "video_cover")),
-            poll = data.optJSONObject("poll_info")?.let { poll -> PollInfo(CommunityParser.text(poll, "title"),
-                CommunityParser.objects(poll.optJSONArray("options")).map { CommunityParser.text(it, "text", "title", "option") }, CommunityParser.number(poll, "total_num")) },
+            poll = parseThreadPoll(data.optJSONObject("origin_thread_info")?.optJSONObject("poll_info"))
+                ?.takeIf { it.options.isNotEmpty() } ?: parseThreadPoll(data.optJSONObject("poll_info")),
             likesKnown = CommunityParser.number(data.optJSONObject("agree"), "agree_num") != null || CommunityParser.number(data, "agree_num") != null,
             repliesKnown = CommunityParser.number(data, "reply_num") != null,
             imageSources = sources,

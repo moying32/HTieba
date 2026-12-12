@@ -42,7 +42,7 @@ fun HydrogenApp(model: TiebaViewModel) {
         LocalMinimumInteractiveComponentSize provides HydrogenTokens.minimumTarget / model.interfaceScale,
         LocalTouchTarget provides HydrogenTokens.minimumTarget / model.interfaceScale) {
     HydrogenTheme(model.theme, model.accentColor, model.visualStyle, model.customTheme, model.glassPalette,
-        scriptFonts = selectScriptFonts(model)) {
+        scriptFonts = selectScriptFonts(model), wallpaperColors = model.discoveryPreferences.wallpaper) {
         val context = LocalContext.current
         val accessibility = remember(context) { context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager }
         var touchExploration by remember(accessibility) { mutableStateOf(accessibility.isTouchExplorationEnabled) }
@@ -72,6 +72,7 @@ fun HydrogenApp(model: TiebaViewModel) {
         val scene = remember(layer) { GlassScene(layer) }
         CompositionLocalProvider(LocalRichEffects provides glassEnabled, LocalGlassScene provides scene, LocalMotionEnabled provides motion,
             LocalGlassTransparency provides model.glassTransparency,
+            LocalColoredHeader provides model.discoveryPreferences.coloredHeader,
             LocalAppImageLoader provides coil3.SingletonImageLoader.get(context),
             LocalDecorativeBadges provides model.showDecorativeBadges, LocalFeedImageQuality provides model.feedImageQuality,
             LocalOpenVideo provides model::previewVideo) {
@@ -110,19 +111,26 @@ fun HydrogenApp(model: TiebaViewModel) {
                 NavigationScrollConnection(hideDistance, restoreDistance,
                     enabled = autoHideBar && route.startsWith("tab:") && route != "tab:Profile")
             }
-            val navigationTransition = updateTransition(route.startsWith("tab:") && scrollConnection.visible, label = "底栏收放")
+            val navigationTransition = updateTransition(route.startsWith("tab:") && model.discoveryPreferences.visibleTabs.isNotEmpty() && scrollConnection.visible, label = "底栏收放")
             val backPreview = rememberBackPreview(
                 enabled = model.reading != null || model.settingsOpen || model.collection != null ||
                     model.panel != null || model.forumOpen || model.tab != HomeTab.Feed,
                 routeKey = route, onBack = model::back,
             )
-            Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snack) }, bottomBar = {
+            Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snack) }, topBar = {
+                if (route.startsWith("tab:") && HomeTab.Profile !in model.discoveryPreferences.visibleTabs) {
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().statusBarsPadding(),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                        BubbleTextButton(onClick = { model.settingsOpen = true }) { androidx.compose.material3.Text("设置") }
+                    }
+                }
+            }, bottomBar = {
                 val reading = model.reading
                 val summary = reading?.summary
                 if (summary != null) {
                     ReadingActions(summary, model.bookmarks.any { it.id == reading.id },
                         onSave = { model.toggleBookmark(summary) }, onReply = { model.openComposer() },
-                        onLike = { model.like(summary) }, busy = model.pending != null, liking = model.pending == "like:${reading.id}:")
+                        onLike = { model.like(summary) }, busy = model.accountReadOnly || model.pending != null, liking = model.pending == "like:${reading.id}:")
                 } else {
                     navigationTransition.AnimatedVisibility(visible = { it },
                         enter = fadeIn(tween(if (motion) 140 else 0)) + slideInVertically(tween(if (motion) 220 else 0, easing = HydrogenMotion.EaseOut)) { it },
@@ -156,7 +164,8 @@ fun HydrogenApp(model: TiebaViewModel) {
                             destination.startsWith("collection:") -> CollectionScreen(model, destination.substringAfter(':'), screen, onImage = { image = it })
                             destination.startsWith("panel:") -> CommunityScreen(model, screen, onImage = { image = it }, state = snapshot.panel)
                             destination.startsWith("forum:") -> snapshot.forum?.let { forum ->
-                                ForumScreen(model, screen, rememberLazyListState(), onSearch = { model.openPanel(PanelKind.Search) },
+                                ForumScreen(model, screen, rememberLazyListState(),
+                                    onSearch = { model.openForumSearch(destination.substringAfter(':'), forum.feed.forumId) },
                                     onImage = { image = it }, feed = forum.feed, forumName = destination.substringAfter(':'),
                                     sort = forum.sort, autoHideHeader = autoHide)
                             }
@@ -202,9 +211,12 @@ fun HydrogenApp(model: TiebaViewModel) {
             if (model.floor != null) { FloorSheet(model, onImage = { image = it }) }
             if (model.composer != null) { CommentComposer(model) }
             if (model.forumInfoOpen) { ForumInfoSheet(model) }
-            image?.let { ImageViewer(it, model.imageQuality, resolveSources = model::resolveImageGallery) { image = null } }
+            image?.let { ImageViewer(it, model.imageQuality, model.stickers, resolveSources = model::resolveImageGallery) { image = null } }
             if (model.video != null) { VideoPreview(model) }
             UpdatePrompt(model.updates)
+            ForumSignPreferencesDialog(model)
+            UserLookupDialog(model)
+            FloorImageDownloadDialog(model.floorImageDownloads)
             CloudWriteDialog(model)
             model.interactionError?.let { error -> AlertDialog(onDismissRequest = model::dismissInteractionError,
                 title = { Text("操作未完成") }, text = { Text(error) },

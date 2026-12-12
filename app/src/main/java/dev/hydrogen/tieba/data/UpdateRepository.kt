@@ -35,7 +35,7 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
         .addNetworkInterceptor { chain ->
             val url = chain.request().url
             if (!url.isHttps || url.host !in setOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"))
-                throw IOException("更新地址不受支持")
+                throw UpdateFailure("更新地址不受支持")
             chain.proceed(chain.request())
         }.build()
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", "HTieba-Android-Updater")
@@ -44,14 +44,14 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
         UpdateFeedLoader(
             get = { url, accept ->
                 client.newCall(request(url).newBuilder().header("Accept", accept).build()).await().use { response ->
-                    if (!response.isSuccessful) throw IOException("GitHub 发布页访问失败（HTTP ${response.code}）")
+                    if (!response.isSuccessful) throw UpdateFailure("GitHub 发布页访问失败（HTTP ${response.code}）")
                     response.readFeed()
                 }
             },
             size = { url ->
                 client.newCall(request(url).newBuilder().head().header("Accept", "application/octet-stream").build()).await().use { response ->
-                    if (!response.isSuccessful) throw IOException("GitHub 附件访问失败（HTTP ${response.code}）")
-                    response.header("Content-Length")?.toLongOrNull() ?: throw IOException("无法确认更新包大小")
+                    if (!response.isSuccessful) throw UpdateFailure("GitHub 附件访问失败（HTTP ${response.code}）")
+                    response.header("Content-Length")?.toLongOrNull() ?: throw UpdateFailure("无法确认更新包大小")
                 }
             },
             api = { fetchApi() },
@@ -66,10 +66,10 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
         return client.newCall(request).await().use { response ->
             if (response.code == 304 && cache != null) return@use ReleaseUpdates.parse(cache)
             when (response.code) {
-                403, 429 -> throw IOException("GitHub 请求受限，请稍后重试")
-                404 -> throw IOException("暂时无法访问 GitHub 发布记录，请稍后重试")
+                403, 429 -> throw UpdateFailure("GitHub 请求受限，请稍后重试")
+                404 -> throw UpdateFailure("暂时无法访问 GitHub 发布记录，请稍后重试")
             }
-            if (!response.isSuccessful) throw IOException("检查更新失败（HTTP ${response.code}），请稍后重试")
+            if (!response.isSuccessful) throw UpdateFailure("检查更新失败（HTTP ${response.code}），请稍后重试")
             val json = response.readFeed()
             val feed = ReleaseUpdates.parse(json)
             preferences.edit().putString("release_cache", json).putString("release_etag", response.header("ETag")).apply()
@@ -77,7 +77,7 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
         }
     }
     private fun Response.readFeed(): String {
-            val body = body ?: throw IOException("GitHub 未返回发布记录")
+            val body = body ?: throw UpdateFailure("GitHub 未返回发布记录")
             val bytes = body.byteStream().use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
@@ -88,11 +88,11 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
                 }
                 output.toByteArray()
             }
-            if (bytes.size > 4 * 1024 * 1024) throw IOException("发布记录过大，请稍后重试")
+            if (bytes.size > 4 * 1024 * 1024) throw UpdateFailure("发布记录过大，请稍后重试")
             return bytes.toString(Charsets.UTF_8)
     }
     override suspend fun download(release: AppRelease, progress: (Long, Long) -> Unit): File = withContext(Dispatchers.IO) {
-        if (!ReleaseUpdates.validAssetUrl(release.url)) throw IOException("更新地址不受支持")
+        if (!ReleaseUpdates.validAssetUrl(release.url)) throw UpdateFailure("更新地址不受支持")
         val directory = File(context.filesDir, "updates").apply { mkdirs() }
         val target = File(directory, "update.apk")
         if (target.isFile) {
@@ -114,9 +114,9 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
                         try {
                             response.use {
                                 if (!continuation.isActive) return
-                                if (!it.isSuccessful) throw IOException("下载失败（HTTP ${it.code}），请重试")
-                                val body = it.body ?: throw IOException("下载内容为空")
-                                if (body.contentLength() >= 0 && body.contentLength() != release.bytes) throw IOException("更新包大小与发布记录不符，请重试")
+                                if (!it.isSuccessful) throw UpdateFailure("下载失败（HTTP ${it.code}），请重试")
+                                val body = it.body ?: throw UpdateFailure("下载内容为空")
+                                if (body.contentLength() >= 0 && body.contentLength() != release.bytes) throw UpdateFailure("更新包大小与发布记录不符，请重试")
                                 part.outputStream().use { output -> body.byteStream().use { input ->
                                     ReleaseUpdates.copyApk(input, output, release, { continuation.isActive }, progress)
                                 } }
@@ -128,12 +128,12 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
                 })
             }
             verify(part, release)
-            if (!part.renameTo(target)) throw IOException("无法保存更新包，请重试")
+            if (!part.renameTo(target)) throw UpdateFailure("无法保存更新包，请重试")
             target
         } finally { part.delete() }
     }
     override suspend fun verify(file: File, release: AppRelease) = withContext(Dispatchers.IO) {
-        if (!file.isFile || file.length() != release.bytes) throw IOException("更新包缺失或不完整，请重新下载")
+        if (!file.isFile || file.length() != release.bytes) throw UpdateFailure("更新包缺失或不完整，请重新下载")
         file.inputStream().use { input -> ReleaseUpdates.copyApk(input, OutputSink, release) }
         val manager = context.packageManager
         @Suppress("DEPRECATION")
@@ -141,7 +141,7 @@ internal class UpdateRepository(private val context: Context) : UpdateSource {
         @Suppress("DEPRECATION")
         val installed = manager.getPackageInfo(context.packageName, flags)
         @Suppress("DEPRECATION")
-        val archive = manager.getPackageArchiveInfo(file.absolutePath, flags) ?: throw IOException("更新包无法解析，请重新下载")
+        val archive = manager.getPackageArchiveInfo(file.absolutePath, flags) ?: throw UpdateFailure("更新包无法解析，请重新下载")
         ApkCompatibility.requireUpgrade(identity(installed), identity(archive), release, Build.VERSION.SDK_INT)
     }
     @Suppress("DEPRECATION")

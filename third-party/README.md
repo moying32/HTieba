@@ -7,3 +7,5 @@
 - 六款 OFL 字体附原许可及源文件摘要。两款 Anthropic 字体依维护者既有决定保留，再分发授权未核实。
 
 0.8.7 精简思源宋体、思源黑体和霞鹜文楷的内置字形。原字体与衍生字体摘要及命名记录见 [provenance.json](../app/src/main/assets/font_licenses/provenance.json)，生成方式见 [字体精简脚本](../tools/compact_chinese_fonts.py)。
+
+0.9.4 引入 RE2/J 1.8，用于评论屏蔽词的正则匹配，随包保留[原始许可证](../app/src/main/assets/third_party_licenses/re2j.txt)。

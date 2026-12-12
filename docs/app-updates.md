@@ -16,9 +16,25 @@
 - 在 `app/build.gradle.kts` 更新 `versionName` 与严格递增的 `versionCode`；采用 `0.7.9`、`0.8.0` 或 `0.8.0-beta.1` 等SemVer格式。
 - 完成构建及验证，将APK作为公开GitHub Release附件上传，tag与APK内的版本名称保持一致，例如tag `v0.7.9` 对应 `versionName=0.7.9`。
 - 推荐唯一附件名 `HTieBa-0.7.9.apk`。当前构建为通用APK；如果改成多架构，须保留唯一同版本标准名称的通用包或唯一名称含 `universal` 的APK，不能让客户端猜架构。
-- 必须沿用用户已安装版本的签名证书。当前包仍使用开发测试签名；更换到正式证书需要独立迁移方案。本版不支持证书轮换链升级。
+- 应用内更新要求 APK 与已安装版本的签名证书相同，且版本码递增。0.9.3 本地预览包沿用预览证书。切换正式证书见下方迁移说明。
 - 公开页路径从附件行提取可用SHA256，通过同一附件URL的HEAD响应取得精确字节长度，不能将页面显示的四舍五入KB/MB作为校验大小；下载仍核对内容长度和摘要。REST备用路径使用GitHub返回的asset大小和可用SHA256摘要；不需要token、额外更新服务器或 `update.json`。未附摘要的旧asset仍必须通过APK签名、包名和版本检查。
 - 草稿发布不会生效，预发布会参与检查；删除或遗漏APK时不会提供无效下载入口。源码上传、tag和Release附件是不同步骤，仅上传代码不能让用户收到更新。
+
+## 构建、验签与证书迁移
+
+```powershell
+python tools/build.py check
+python tools/build.py release --signing preview
+python tools/build.py release --signing managed
+python tools/verify_release.py <APK> --version <版本名> --code <版本码> --certificate <可信证书的SHA-256>
+```
+
+构建脚本要求显式选择一种签名；直接执行 Gradle `assembleRelease` 时默认产出未签名包。两种签名构建都执行发布 Lint。使用 `verify_release.py` 检查版本、签名、对齐、授权文件及 APK 摘要。同一签名渠道发布升级时加 `--previous <上一版 APK>`，验证证书连续和版本码递增。证书指纹应来自已核验的独立记录。
+
+- 预览签名沿用之前的开发证书。预览包用于本地测试和同签名升级。
+- 托管签名从 `HTIEBA_KEYSTORE`、`HTIEBA_STORE_PASSWORD`、`HTIEBA_KEY_ALIAS`、`HTIEBA_KEY_PASSWORD` 读取密钥配置。将密钥库放在源码目录之外，以临时进程环境注入凭据。保存加密的离线备份，将恢复口令与备份分开保管，并在隔离环境演练恢复和验签。公开分发前记录实际分发证书的指纹。
+- 同包名、不同证书的 APK 无法直接覆盖。需要迁移的用户先在旧版导出阅读记录、外观设置和适用的个人加密备份，并把文件留在应用外。确认备份后，卸载旧版，再装用可信正式证书签名的 APK。重新登录同一账号后恢复个人加密备份。会话、无法导出的本地数据和迁移边界见[隐私与数据存储](privacy.md)。没有核验备份时应保留原安装。
+- 不向预览用户投放托管证书 APK 作为应用内覆盖更新。0.9.3 未启用证书轮换链。正式签名与恢复演练通过后，再建立新的分发及同证书升级基线。
 
 ## 安装与数据边界
 

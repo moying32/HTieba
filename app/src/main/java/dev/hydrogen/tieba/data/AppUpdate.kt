@@ -8,6 +8,8 @@ import java.io.OutputStream
 import java.security.MessageDigest
 
 /** Release tags, not publication date or lexical order, determine upgrades. */
+internal class UpdateFailure(message: String) : IOException(message)
+
 internal data class AppVersion(val major: Long, val minor: Long, val patch: Long, val pre: List<String> = emptyList()) : Comparable<AppVersion> {
     val key get() = "$major.$minor.$patch" + if (pre.isEmpty()) "" else "-${pre.joinToString(".")}"
     override fun compareTo(other: AppVersion): Int {
@@ -92,14 +94,14 @@ internal object ReleaseUpdates {
             val n = input.read(buffer)
             if (n < 0) break
             count += n
-            if (count > release.bytes || count > MAX_APK_BYTES) throw IOException("更新包大小与发布记录不符，请重试")
+            if (count > release.bytes || count > MAX_APK_BYTES) throw UpdateFailure("更新包大小与发布记录不符，请重试")
             output.write(buffer, 0, n); hash.update(buffer, 0, n)
             val now = System.nanoTime()
             if (now - lastProgress >= 100_000_000L) { progress(count, release.bytes); lastProgress = now }
         }
-        if (count != release.bytes) throw IOException("更新包下载不完整，请重试")
+        if (count != release.bytes) throw UpdateFailure("更新包下载不完整，请重试")
         val digest = hash.digest().joinToString("") { "%02x".format(it) }
-        if (release.sha256 != null && !digest.equals(release.sha256, ignoreCase = true)) throw IOException("更新包校验失败，请重新下载")
+        if (release.sha256 != null && !digest.equals(release.sha256, ignoreCase = true)) throw UpdateFailure("更新包校验失败，请重新下载")
         progress(count, release.bytes)
     }
 }
@@ -107,9 +109,9 @@ internal object ReleaseUpdates {
 internal data class ApkIdentity(val packageName: String, val code: Long, val version: AppVersion?, val signers: Set<String>, val minSdk: Int)
 internal object ApkCompatibility {
     fun requireUpgrade(installed: ApkIdentity, archive: ApkIdentity, release: AppRelease, sdk: Int) {
-        if (archive.packageName != installed.packageName) throw IOException("更新包不属于氢贴吧，已停止安装")
-        if (archive.code <= installed.code || archive.version != release.version) throw IOException("更新包版本与发布记录不符，已停止安装")
-        if (archive.signers.isEmpty() || archive.signers != installed.signers) throw IOException("更新包签名与当前应用不同，无法保留数据升级")
-        if (archive.minSdk > sdk) throw IOException("此版本不支持当前 Android 系统")
+        if (archive.packageName != installed.packageName) throw UpdateFailure("更新包不属于氢贴吧，已停止安装")
+        if (archive.code <= installed.code || archive.version != release.version) throw UpdateFailure("更新包版本与发布记录不符，已停止安装")
+        if (archive.signers.isEmpty() || archive.signers != installed.signers) throw UpdateFailure("更新包签名与当前应用不同，无法保留数据升级")
+        if (archive.minSdk > sdk) throw UpdateFailure("此版本不支持当前 Android 系统")
     }
 }

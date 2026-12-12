@@ -101,7 +101,7 @@ internal class UpdateController(private val scope: CoroutineScope, private val s
     fun close() { generation++; checkJob?.cancel(); downloadJob?.cancel() }
     private fun friendly(error: Exception, fallback: String) = when (error) {
         is java.net.UnknownHostException, is java.net.SocketTimeoutException -> "网络不可用或连接超时，请稍后重试"
-        is java.io.IOException -> error.message ?: fallback
+        is UpdateFailure -> error.message ?: fallback
         else -> fallback
     }
 }

@@ -35,6 +35,21 @@ internal fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Mo
     val keyboard = LocalSoftwareKeyboardController.current
     val search: (String) -> Unit = { query -> keyboard?.hide(); input = query.trim().take(LinkInputLimit); model.submitSearch(input, kind) }
     val idle = state.query.isBlank()
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var unavailable by remember { mutableStateOf(false) }
+    var requested by remember { mutableStateOf("") }
+    val typed = input.trim()
+    LaunchedEffect(typed, kind, state.query) {
+        suggestions = emptyList()
+        unavailable = false
+        requested = ""
+        if (typed.isBlank() || typed == state.query || typed.length > 60 || typed.contains("://")) return@LaunchedEffect
+        kotlinx.coroutines.delay(320)
+        try { suggestions = model.suggestions(typed, kind == SearchKind.Forum) }
+        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { unavailable = true }
+        requested = typed
+    }
     val hasContent = if (idle) model.hotTopics.isNotEmpty() else
         state.results.threads.isNotEmpty() || state.results.forums.isNotEmpty() || state.results.users.isNotEmpty()
     Column(modifier.imePadding()) {
@@ -79,6 +94,17 @@ internal fun SearchScreen(model: TiebaViewModel, state: PanelState, modifier: Mo
                                     if (!idle && input.isNotBlank()) search(input)
                                 }
                             }, label = { Text(scope.label) })
+                        }
+                        BubbleTextButton(onClick = { keyboard?.hide(); model.openUserLookup() },
+                            modifier = Modifier.align(Alignment.CenterVertically)) { Text("按 UID 查人") }
+                    }
+                }
+                if (requested == typed && (suggestions.isNotEmpty() || unavailable)) item(key = "suggestions") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        Text(if (unavailable) "搜索建议暂不可用，可直接搜索" else "搜索建议", style = MaterialTheme.typography.titleSmall)
+                        suggestions.forEach { suggestion ->
+                            BubbleTextButton(onClick = { search(suggestion) }, modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = LocalTouchTarget.current)) { Text(suggestion) }
                         }
                     }
                 }

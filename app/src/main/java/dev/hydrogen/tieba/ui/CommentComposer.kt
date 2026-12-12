@@ -149,6 +149,10 @@ fun CommentComposer(model: TiebaViewModel) {
                         }
                     }
                 }
+                CommentStickerPalette(model.stickers, state.images, limit) { sticker ->
+                    photoError = null
+                    model.attachSticker(state.draftKey, sticker)
+                }
             }
             state.images.forEachIndexed { index, image ->
                 val status = when (image.stage) {

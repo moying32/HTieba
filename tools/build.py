@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -12,7 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description="Validate the Android build environment.")
     parser.add_argument("command", choices=["smoke", "app", "release", "wrapper", "check"])
+    parser.add_argument("--signing", choices=["preview", "managed"], help="Required for a signed release build.")
+    parser.add_argument("--offline", action="store_true")
     arguments = parser.parse_args()
+    if (arguments.command == "release") != bool(arguments.signing):
+        parser.error("Use --signing preview or --signing managed with release only.")
     configuration = json.loads((ROOT / ".tools" / "environment.json").read_text(encoding="utf-8"))
     environment = os.environ.copy()
     environment.update({
@@ -29,47 +34,28 @@ def main():
     task = "wrapper" if arguments.command == "wrapper" else "assembleRelease" if variant == "release" else "assembleDebug"
     command = [str(Path(configuration["gradle"]["path"]) / "bin" / "gradle.bat"),
                "--no-daemon", "--console=plain", "--stacktrace", task]
+    if arguments.offline:
+        command.insert(1, "--offline")
+    if arguments.signing:
+        command += [f"-Phtieba{arguments.signing.title()}Signing=true", "lintRelease"]
     if arguments.command == "check":
-        command[-1:] = ["exportDebugTestClasspath", "lintAnalyzeRelease", "--rerun", "lintRelease"]
-    if arguments.command == "wrapper":
-        command.append("--no-validate-url")
+        command[-1:] = ["exportDebugTestClasspath", "lintRelease"]
+    if arguments.signing == "managed":
+        command.remove("--stacktrace")
+        command += ["--no-configuration-cache", "--no-build-cache"]
     subprocess.run(command, cwd=project, env=environment, check=True)
     if arguments.command == "check":
         classpath = (ROOT / "app/build/theme-test-classpath.txt").read_text(encoding="utf-8")
+        tests = []
+        for source in sorted((ROOT / "app/src/test/java").rglob("*Test.kt")):
+            text = source.read_text(encoding="utf-8")
+            package = re.search(r"^package ([.\w]+)", text, re.M)
+            if package:
+                tests.extend(f"{package[1]}.{name}" for name in re.findall(r"^class (\w+Test)\b", text, re.M))
+        if not tests:
+            raise RuntimeError("No JVM test classes found.")
         subprocess.run([str(Path(configuration["java_home"]) / "bin/java.exe"), "-cp", classpath,
-                        "org.junit.runner.JUnitCore", "dev.hydrogen.tieba.ui.theme.ThemeContrastTest",
-                        "dev.hydrogen.tieba.data.IdentityParserTest", "dev.hydrogen.tieba.data.ThreadStorageTest",
-                        "dev.hydrogen.tieba.data.NativeProtocolTest", "dev.hydrogen.tieba.ui.NavigationPhysicsTest",
-                        "dev.hydrogen.tieba.data.SubmissionSafetyTest",
-                        "dev.hydrogen.tieba.ui.BrowsingHeaderTest",
-                        "dev.hydrogen.tieba.ui.VideoPlaybackControlsTest",
-                        "dev.hydrogen.tieba.data.PostParserTest", "dev.hydrogen.tieba.data.ImageDownloadTest",
-                        "dev.hydrogen.tieba.data.DownloadStorageTest", "dev.hydrogen.tieba.data.ImportedFontStoreTest",
-                        "dev.hydrogen.tieba.data.ScriptFontSettingsTest", "dev.hydrogen.tieba.ui.ScriptTypographyTest",
-                        "dev.hydrogen.tieba.data.CommunityParserTest", "dev.hydrogen.tieba.data.ThemePackTest",
-                        "dev.hydrogen.tieba.data.MediaParserTest", "dev.hydrogen.tieba.data.HotTopicsParserTest",
-                        "dev.hydrogen.tieba.data.MessageRepairTest",
-                        "dev.hydrogen.tieba.data.ChatProtocolTest",
-                        "dev.hydrogen.tieba.data.GroupChatTest",
-                        "dev.hydrogen.tieba.data.ProfileProtocolTest",
-                        "dev.hydrogen.tieba.data.LoginCompletionTest",
-                        "dev.hydrogen.tieba.ui.GroupRefreshTest",
-                        "dev.hydrogen.tieba.data.GroupModerationTest",
-                        "dev.hydrogen.tieba.ui.ChatReadStateTest",
-                        "dev.hydrogen.tieba.ui.GroupModerationControllerTest",
-                        "dev.hydrogen.tieba.ui.PublishingForumControllerTest",
-                        "dev.hydrogen.tieba.ui.SettingsNavigationTest",
-                        "dev.hydrogen.tieba.ui.PageNavigationTest",
-                        "dev.hydrogen.tieba.data.ContentFiltersTest",
-                        "dev.hydrogen.tieba.data.AppUpdateTest",
-                        "dev.hydrogen.tieba.data.PublicReleaseUpdatesTest",
-                        "dev.hydrogen.tieba.ui.UpdateControllerTest",
-                        "dev.hydrogen.tieba.data.PrivateChatConnectionTest",
-                        "dev.hydrogen.tieba.data.ForumSignInTest",
-                        "dev.hydrogen.tieba.data.NoticeCursorTest",
-                        "dev.hydrogen.tieba.data.PortableBackupTest",
-                        "dev.hydrogen.tieba.data.ReadingBackupTest"],
-                       cwd=ROOT, env=environment, check=True)
+                        "org.junit.runner.JUnitCore", *tests], cwd=ROOT, env=environment, check=True)
     if arguments.command in ("wrapper", "check"):
         return
     apk = project / "app" / "build" / "outputs" / "apk" / variant / f"app-{variant}.apk"

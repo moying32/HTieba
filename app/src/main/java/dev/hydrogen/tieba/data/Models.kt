@@ -40,7 +40,12 @@ data class ThreadItem(
     val collections: Long? = null,
 )
 
-data class PollInfo(val title: String, val options: List<String>, val total: Long? = null)
+data class PollInfo(val title: String, val options: List<String>, val total: Long? = null, val ballot: PollBallot? = null)
+data class PollChoice(val id: Int, val text: String, val votes: Long?)
+data class PollBallot(val choices: List<PollChoice>, val multiple: Boolean, val voted: Boolean, val selected: Set<Int>,
+    val endSeconds: Long, val status: Int?) {
+    fun closed(now: Long) = (status != null && status != 0) || (endSeconds > 0 && endSeconds <= now)
+}
 data class ContentPart(val text: String = "", val image: String = "", val link: String = "", val ratio: Float = 1f, val video: String = "",
     val imageSource: ImageSource? = null, val videoCover: String = "", val isVideo: Boolean = false, val mention: Person? = null,
     val emoji: String = "")
@@ -121,9 +126,9 @@ enum class GlassPalette(val label: String, val accent: String) {
 
     companion object {
         fun fromStored(value: String?, oldTheme: String?) = entries.firstOrNull { it.name == value } ?: when (oldTheme) {
-            "Classic", null -> Pine
-            "Margin" -> Ink
-            else -> Mist
+            "Classic" -> Pine
+            "Frost" -> Mist
+            else -> Ink
         }
     }
 }

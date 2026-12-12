@@ -24,7 +24,7 @@ private fun isCropped(url: String): Boolean = imageId(url) != null && runCatchin
 private fun ImageSource.addresses() = listOf(preview, medium, high, original).filter(String::isNotBlank)
 
 /** Compare image identity, never transplant query signatures or invent original URLs. */
-private fun imageId(url: String): String? = runCatching {
+internal fun imageId(url: String): String? = runCatching {
     val uri = URI(url)
     val host = uri.host.orEmpty().lowercase()
     if (host !in setOf("imgsrc.baidu.com", "tiebapic.baidu.com", "imgsa.baidu.com") &&

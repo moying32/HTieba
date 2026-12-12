@@ -1,6 +1,11 @@
 package dev.hydrogen.tieba.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -14,14 +19,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.hydrogen.tieba.data.CommentKeyword
 import dev.hydrogen.tieba.ui.theme.HydrogenTokens as Design
 
 @Composable
 internal fun ContentFilterSettings(model: TiebaViewModel, onBack: () -> Unit) {
     val filters = model.contentFilters
+    var addKeyword by rememberSaveable { mutableStateOf(false) }
     var confirmRestore by rememberSaveable { mutableStateOf(false) }
     val target = LocalTouchTarget.current
-    val scope = "仅过滤这台设备的推荐、关注和吧内帖子列表。直接链接、收藏与历史仍可查看，不影响百度账号。"
+    val scope = "帖子列表过滤适用于推荐、关注和吧内列表。规则仅保存在此设备。"
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = Design.readingWidth).fillMaxWidth()) {
             ScreenHeading("本机内容过滤", onBack)
@@ -34,6 +41,23 @@ internal fun ContentFilterSettings(model: TiebaViewModel, onBack: () -> Unit) {
                     end = Design.pageInset, bottom = Design.space24),
             ) {
                 item(key = "scope") { FilterHint(scope) }
+                item(key = "commentKeywords") {
+                    FilterHeading("评论屏蔽词 · ${filters.commentKeywords.size}")
+                    FilterHint("匹配的楼层和楼中楼会折叠，可单条展开。")
+                    BubbleOutlinedButton(onClick = { addKeyword = true },
+                        enabled = filters.commentKeywords.size < CommentKeyword.MaxRules,
+                        modifier = Modifier.padding(top = Design.space8).sizeIn(minWidth = target, minHeight = target)) {
+                        Text("添加评论屏蔽词")
+                    }
+                    if (filters.commentKeywords.size >= CommentKeyword.MaxRules) {
+                        FilterHint("已达 ${CommentKeyword.MaxRules} 条上限。删除旧规则后可继续添加。")
+                    }
+                }
+                items(filters.commentKeywords, key = { "keyword:${it.regex}:${it.text}" }) { rule ->
+                    FilterRow(rule.text, if (rule.regex) "正则表达式" else "普通关键词", "删除规则", stacked) {
+                        model.removeCommentKeyword(rule)
+                    }
+                }
                 item(key = "threads") {
                     FilterHeading("已隐藏帖子 · ${filters.threads.size}")
                     if (filters.threads.isEmpty()) {
@@ -67,6 +91,7 @@ internal fun ContentFilterSettings(model: TiebaViewModel, onBack: () -> Unit) {
             }
         }
     }
+    if (addKeyword) CommentKeywordDialog(onDismiss = { addKeyword = false }, onAdd = model::addCommentKeyword)
     if (confirmRestore && filters.threads.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
@@ -81,6 +106,33 @@ internal fun ContentFilterSettings(model: TiebaViewModel, onBack: () -> Unit) {
                     modifier = Modifier.sizeIn(minWidth = target, minHeight = target)) { Text("取消") }
             },
         )
+    }
+}
+
+@Composable
+private fun CommentKeywordDialog(onDismiss: () -> Unit, onAdd: (String, Boolean) -> String?) {
+    var input by rememberSaveable { mutableStateOf("") }
+    var regex by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val submit = {
+        error = onAdd(input, regex)
+        if (error == null) onDismiss()
+    }
+    FormDialog("添加评论屏蔽词", onDismiss, actions = {
+        FormAction("取消", onDismiss, Modifier.weight(1f))
+        FormAction("添加", submit, Modifier.weight(1f), enabled = input.isNotBlank(), primary = true)
+    }) { body ->
+        Column(body.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Design.space8)) {
+            AppTextField(input, { input = it.take(CommentKeyword.MaxLength + 1); error = null },
+                modifier = Modifier.fillMaxWidth(), label = { Text("关键词或表达式") }, singleLine = true,
+                isError = error != null, supportingText = error?.let { message -> { Text(message) } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (input.isNotBlank()) submit() }))
+            FormSwitch("使用正则表达式", "支持常用匹配语法，反向引用和环视不可用。", regex) {
+                regex = it
+                error = null
+            }
+        }
     }
 }
 

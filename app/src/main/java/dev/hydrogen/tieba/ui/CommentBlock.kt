@@ -58,8 +58,20 @@ internal fun CommentBlock(
     onThreadLink: (String) -> Unit, onDiscussion: () -> Unit, nested: Boolean = false,
     onLike: () -> Unit = {}, onReply: () -> Unit = {}, busy: Boolean = false, liking: Boolean = false,
     onAuthor: (() -> Unit)? = null, onUser: (Person) -> Unit = {}, videoThreadId: String = "",
-    showActions: Boolean = true,
+    showActions: Boolean = true, filters: ContentFilters = ContentFilters(),
+    downloads: FloorImageDownloads? = null,
 ) {
+    val rules = filters.commentKeywords
+    val hidden = remember(rules, post.content, post.floor, nested) { filters.hidesComment(post, nested) }
+    var revealed by remember(post.id, rules) { mutableStateOf(false) }
+    if (hidden && !revealed) {
+        val label = post.floorLabel.takeUnless { nested }
+        BubbleTextButton(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth()
+            .heightIn(min = LocalTouchTarget.current)) {
+            Text(listOfNotNull(label, "评论已屏蔽", "展开").joinToString(" · "))
+        }
+        return
+    }
     var menu by remember(post.id) { mutableStateOf(false) }
     var info by remember(post.id) { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
@@ -99,6 +111,13 @@ internal fun CommentBlock(
                 BubbleMenuItem(text = { Text("复制正文") }, enabled = post.copyableText().isNotBlank(), onClick = {
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("正文", post.copyableText()))) }; menu = false
                 })
+                if (downloads != null && post.content.any { it.isPostThumbnail() }) {
+                    BubbleMenuItem(text = { Text("保存本楼全部图片") }, onClick = {
+                        menu = false
+                        val sources = post.content.filter { it.isPostThumbnail() }.map { it.imageSource ?: ImageSource(it.image) }
+                        downloads.show(sources, videoThreadId)
+                    })
+                }
                 BubbleMenuItem(text = { Text("查看楼层信息") }, onClick = { menu = false; info = true })
             }
         }
@@ -145,7 +164,8 @@ internal fun CommentBlock(
                     Column(Modifier.fillMaxWidth().padding(start = Design.space8, top = Design.space4)
                         .clip(Design.control).clickable(role = Role.Button, onClick = onDiscussion)
                         .padding(horizontal = Design.space8)) {
-                        post.previewReplies.take(PostDesign.MaxPreviews).forEach { reply ->
+                        post.previewReplies.asSequence().filterNot { filters.hidesComment(it, nested = true) }
+                            .take(PostDesign.MaxPreviews).forEach { reply ->
                             val excerpt = reply.copyableText().ifBlank { "附件" }
                             Text(buildAnnotatedString {
                                 pushStyle(SpanStyle(fontWeight = PostDesign.author.weight))

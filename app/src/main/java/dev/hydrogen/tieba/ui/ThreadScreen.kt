@@ -60,9 +60,10 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
     val loaded = reading.posts.isNotEmpty()
     val refreshError = reading.error?.takeIf { loaded }
     val canLoadEarlier = loaded && reading.firstLoadedPage > 1
-    val rows = remember(reading.posts, root, title, refreshError, reading.loading, canLoadEarlier) {
+    val hasPoll = reading.summary?.poll != null
+    val rows = remember(reading.posts, root, title, refreshError, reading.loading, canLoadEarlier, hasPoll) {
         ThreadRows.keys(root?.id, reading.posts.filter { it.floor != 1 }.map(PostItem::id), title.isNotBlank(),
-            refreshError != null, reading.loading, canLoadEarlier)
+            refreshError != null, reading.loading, canLoadEarlier, hasPoll = hasPoll)
     }
     val postsByKey = remember(reading.posts) { reading.posts.associateBy { ThreadRows.postKey(it.id) } }
     DisposableEffect(scroll, reading.id, model.reading?.id == reading.id) {
@@ -131,6 +132,13 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                 BubbleDropdownMenu(more, { more = false }) {
                     BubbleMenuItem(text = { Text(if (reading.onlyAuthor) "查看全部楼层" else "只看楼主") }, onClick = { more = false; model.toggleOnlyAuthor() })
                     BubbleMenuItem(text = { Text("跳转到页码") }, onClick = { more = false; pageText = ""; jump = true })
+                    if (root != null && root.content.any { it.isPostThumbnail() }) {
+                        BubbleMenuItem(text = { Text("保存主帖全部图片") }, onClick = {
+                            more = false
+                            val sources = root.content.filter { it.isPostThumbnail() }.map { it.imageSource ?: dev.hydrogen.tieba.data.ImageSource(it.image) }
+                            model.floorImageDownloads.show(sources, reading.id)
+                        })
+                    }
                     BubbleMenuItem(text = { Text("刷新帖子") }, enabled = !reading.loading, onClick = { more = false; model.loadReplies(true) })
                     BubbleMenuItem(text = { Text("分享帖子") }, leadingIcon = { PostActionIcon(PostActionIcons.Share, null) }, onClick = {
                         more = false
@@ -140,7 +148,7 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                         }
                         context.startActivity(Intent.createChooser(intent, "分享帖子"))
                     })
-                    if (dev.hydrogen.tieba.data.validCommunityUid(reading.id)) {
+                    if (!model.accountReadOnly && dev.hydrogen.tieba.data.validCommunityUid(reading.id)) {
                         BubbleMenuItem(text = { Text("到百度贴吧举报") }, leadingIcon = { PostActionIcon(PostActionIcons.Report, null) }, onClick = { more = false; reportOfficial = true })
                     }
                     if (reading.id.isNotBlank()) {
@@ -153,7 +161,7 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                     val cloudSaved = model.cloudSaved[reading.id] == true
                     BubbleMenuItem(text = { Text(if (cloudSaved) "移出百度云收藏" else "收藏到百度账号") },
                         leadingIcon = { PostActionIcon(if (cloudSaved) PostActionIcons.CloudSaved else PostActionIcons.CloudSave, null) },
-                        enabled = model.pending == null && reading.summary != null, onClick = {
+                        enabled = !model.accountReadOnly && model.pending == null && reading.summary != null, onClick = {
                             more = false; reading.summary?.let { model.cloudSave(it, model.cloudSaved[it.id] == true) }
                         })
                 }
@@ -168,6 +176,7 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                         when (row) {
                             ThreadRows.RefreshError -> RefreshFailure(checkNotNull(refreshError)) { model.loadReplies(true) }
                             ThreadRows.Heading -> ThreadTitle(title)
+                            ThreadRows.Poll -> reading.summary?.let { ThreadPollCard(model, it) }
                             ThreadRows.Sort -> {
                                 ThreadDivider()
                                 Column(Modifier.padding(top = Design.space8)) {
@@ -221,9 +230,9 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                                     model.largeText, onImage = onImage, onThreadLink = model::navigateInput, onUser = model::openUser,
                                     videoThreadId = reading.id, onAuthor = { model.openUser(post.author) }, onDiscussion = { model.openFloor(post) },
                                     onLike = { reading.summary?.let { model.like(it, post.takeUnless { original }) } },
-                                    onReply = { model.openComposer(post.takeUnless { original }) }, busy = model.pending != null,
+                                    onReply = { model.openComposer(post.takeUnless { original }) }, busy = model.accountReadOnly || model.pending != null,
                                     liking = model.pending == "like:${reading.id}:${if (original) "" else post.id}",
-                                    showActions = !original && reading.summary != null)
+                                    showActions = !original && reading.summary != null, filters = model.contentFilters, downloads = model.floorImageDownloads)
                             }
                         }
                     }
@@ -339,7 +348,7 @@ fun FloorSheet(model: TiebaViewModel, onImage: (ImageGallery) -> Unit) {
                             onImage, model::navigateInput, {}, onUser = openUser, videoThreadId = tid,
                             onAuthor = { openUser(floor.parent.author) }, onReply = { model.openComposer(floor.parent) },
                             onLike = { model.reading?.summary?.let { model.like(it, floor.parent.takeUnless { p -> p.floor == 1 }) } },
-                            busy = model.pending != null, liking = model.pending == "like:$tid:${if (floor.parent.floor == 1) "" else floor.parent.id}")
+                            busy = model.accountReadOnly || model.pending != null, liking = model.pending == "like:$tid:${if (floor.parent.floor == 1) "" else floor.parent.id}", filters = model.contentFilters, downloads = model.floorImageDownloads)
                     }
                     items(floor.posts, key = { ThreadRows.postKey(it.id) }) { post ->
                         ThreadDivider()
@@ -347,8 +356,8 @@ fun FloorSheet(model: TiebaViewModel, onImage: (ImageGallery) -> Unit) {
                             if (post.id == floor.targetPostId) PositionLabel("定位的回复")
                             CommentBlock(post, authorId, model.largeText, onImage, model::navigateInput, {}, nested = true,
                                 onLike = { model.reading?.summary?.let { model.like(it, post) } }, onReply = { model.openComposer(floor.parent, post) },
-                                busy = model.pending != null, onUser = openUser, videoThreadId = tid,
-                                liking = model.pending == "like:$tid:${post.id}", onAuthor = { openUser(post.author) })
+                                busy = model.accountReadOnly || model.pending != null, onUser = openUser, videoThreadId = tid,
+                                liking = model.pending == "like:$tid:${post.id}", onAuthor = { openUser(post.author) }, filters = model.contentFilters, downloads = model.floorImageDownloads)
                         }
                     }
                     if (floor.posts.isEmpty() && !floor.loading && floor.error == null) item(key = "empty") {
@@ -357,7 +366,7 @@ fun FloorSheet(model: TiebaViewModel, onImage: (ImageGallery) -> Unit) {
                     item(key = "more") { PaginationFooter(floor.loading, floor.error, floor.hasMore, model::loadFloor) }
                 }
                 ThreadDivider()
-                TextButton(onClick = { model.openComposer(floor.parent) }, enabled = model.pending == null,
+                TextButton(onClick = { model.openComposer(floor.parent) }, enabled = !model.accountReadOnly && model.pending == null,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Design.pageInset).heightIn(min = LocalTouchTarget.current),
                     shape = currentDesign.actionShape(LocalVisualStyle.current),
                     contentPadding = PaddingValues(horizontal = Design.space8, vertical = Design.space4)) {

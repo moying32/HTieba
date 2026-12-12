@@ -56,9 +56,10 @@ class PublicReleaseUpdatesTest {
         assertEquals(expected, UpdateFeedLoader({ _, _ -> throw IOException("403") }, { error("unused") }, { expected }).fetch())
     }
     @Test fun bothFailuresRemainRetryableErrors() {
-        val error = assertThrows(IOException::class.java) { runBlocking {
+        val error = assertThrows(UpdateFailure::class.java) { runBlocking {
             UpdateFeedLoader({ _, _ -> throw IOException("public 429") }, { error("unused") }, { throw IOException("API 403") }).fetch()
         } }
+        assertEquals("GitHub 更新服务暂不可用，公开发布页与备用接口均未成功，请稍后重试", error.message)
         assertEquals("public 429", error.cause!!.message)
         assertEquals("API 403", error.suppressed.single().message)
     }

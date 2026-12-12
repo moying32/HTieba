@@ -8,6 +8,8 @@
     <application
         android:name=".HydrogenApplication"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_launcher"
         android:label="氢贴吧"
         android:supportsRtl="true"
@@ -15,6 +17,11 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
         <service android:name=".data.NoticeJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".data.ForumSignJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".data.ForumSignTileService" android:label="贴吧签到" android:icon="@drawable/ic_launcher"
+            android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
         <!-- Request the system photo picker backport on supported Google Play devices. -->
         <service android:name="com.google.android.gms.metadata.ModuleDependencies"
             android:enabled="false" android:exported="false" tools:ignore="MissingClass">
@@ -25,8 +32,12 @@
             android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
+        <provider android:name=".data.StickerFileProvider"
+            android:authorities="${applicationId}.stickers" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/sticker_paths" />
+        </provider>
         <activity android:name=".OfficialActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".MainActivity" android:exported="true" android:enableOnBackInvokedCallback="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize">
+        <activity android:name=".MainActivity" android:exported="true" android:enableOnBackInvokedCallback="true" tools:targetApi="33" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -41,8 +52,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="http" />
-                <data android:scheme="https" android:host="tieba.baidu.com" android:pathPrefix="/p/" />
-                <data android:scheme="https" android:host="tieba.baidu.com" android:path="/f" />
+                <data android:scheme="https" />
+                <data android:host="tieba.baidu.com" />
+                <data android:pathPrefix="/p/" />
+                <data android:path="/f" />
             </intent-filter>
         </activity>
     </application>

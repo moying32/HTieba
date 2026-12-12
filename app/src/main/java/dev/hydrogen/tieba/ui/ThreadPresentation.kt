@@ -9,6 +9,7 @@ import dev.hydrogen.tieba.ui.theme.ThreadTokens
 internal object ThreadRows {
     const val RefreshError = "refresh-error"
     const val Heading = "heading"
+    const val Poll = "poll"
     const val Sort = "reply-sort"
     const val Earlier = "earlier-replies"
     const val Loading = "loading"
@@ -17,9 +18,10 @@ internal object ThreadRows {
     fun postKey(id: String) = "post:$id"
 
     fun keys(root: String?, replies: List<String>, hasTitle: Boolean, hasRefreshError: Boolean,
-        loading: Boolean, canLoadEarlier: Boolean): List<String> = buildList {
+        loading: Boolean, canLoadEarlier: Boolean, hasPoll: Boolean = false): List<String> = buildList {
         if (hasRefreshError) add(RefreshError)
         if (root != null) add(postKey(root)) else if (hasTitle) add(Heading)
+        if (hasPoll) add(Poll)
         if (root != null || replies.isNotEmpty()) add(Sort)
         if (canLoadEarlier) add(Earlier)
         when {

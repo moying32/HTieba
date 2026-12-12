@@ -35,6 +35,7 @@ import dev.hydrogen.tieba.data.ChatProto.text
 internal data class GroupSendReceipt(val id: String, val msgKey: String)
 
 internal suspend fun TiebaApi.sendGroupText(room: ChatRoom, person: Person, cuid: String, text: String): GroupSendReceipt {
+    AccountWritePolicy.requireWritable()
     val key = GroupChatProtocol.bduk(person.id) + System.currentTimeMillis() * 1000 + java.util.UUID.randomUUID().toString()
     val result = groupTransaction(room,person,cuid,text,key,join = false)
     val id = result.optString("msgid").takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true } ?: "ack:$key"

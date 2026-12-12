@@ -21,6 +21,8 @@ internal data class DownloadedImage(val file: File, val format: ImageFormat)
 /** Copy original file bytes, including GIF animation. Never export a decoded preview bitmap. */
 internal object ImageFileCodec {
     const val MAX_BYTES = 80L * 1024 * 1024
+    fun tooLarge(limit: Long) = IOException("图片超过 ${limit / (1024 * 1024)} MB，暂时无法保存")
+
     fun copy(input: InputStream, output: OutputStream, limit: Long = MAX_BYTES): ImageFormat {
         val stream = BufferedInputStream(input)
         stream.mark(32)
@@ -47,7 +49,7 @@ internal object ImageFileCodec {
             val count = stream.read(buffer)
             if (count < 0) break
             total += count
-            if (total > limit) throw IOException("图片超过 80 MB，暂时无法保存")
+            if (total > limit) throw tooLarge(limit)
             output.write(buffer, 0, count)
         }
         if (total <= 0) throw IOException("图片内容为空，请重试")
@@ -60,7 +62,8 @@ internal object ImageDownload {
     private val client = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS).followSslRedirects(false).build()
 
-    suspend fun fetch(source: ImageSource, cacheDir: File): DownloadedImage = suspendCancellableCoroutine { continuation ->
+    suspend fun fetch(source: ImageSource, cacheDir: File, limit: Long = ImageFileCodec.MAX_BYTES): DownloadedImage =
+        suspendCancellableCoroutine { continuation ->
         val url = source.url(ImageQuality.Original)
         if (IdentityParser.imageUrl(url).isBlank()) {
             continuation.resumeWithException(IOException("图片地址不可用")); return@suspendCancellableCoroutine
@@ -78,8 +81,8 @@ internal object ImageDownload {
                     val format = response.use {
                         if (!it.isSuccessful) throw IOException("图片下载失败（HTTP ${it.code}）")
                         val body = it.body ?: throw IOException("图片内容为空")
-                        if (body.contentLength() > ImageFileCodec.MAX_BYTES) throw IOException("图片超过 80 MB，暂时无法保存")
-                        file.outputStream().use { output -> body.byteStream().use { input -> ImageFileCodec.copy(input, output) } }
+                        if (body.contentLength() > limit) throw ImageFileCodec.tooLarge(limit)
+                        file.outputStream().use { output -> body.byteStream().use { input -> ImageFileCodec.copy(input, output, limit) } }
                     }
                     if (continuation.isActive) continuation.resume(DownloadedImage(file, format)) else file.delete()
                 } catch (e: Exception) {

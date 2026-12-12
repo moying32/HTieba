@@ -222,6 +222,7 @@ internal class PrivateChatConnection(
         return PrivateChatProtocol.messages(call(202003, request), owner)
     }
     suspend fun send(to: String, text: String, record: Long): String {
+        AccountWritePolicy.requireWritable()
         require(to.toLongOrNull()?.let { it > 0 } == true && text.isNotBlank())
         val request = ChatProto.run { encode(b(1, encode(n(2, to.toLong()), n(3, 1), s(4, text), n(6, record)))) }
         val response = call(205001, request)

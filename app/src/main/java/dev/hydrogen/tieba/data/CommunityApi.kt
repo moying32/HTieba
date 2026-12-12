@@ -9,10 +9,10 @@ import dev.hydrogen.tieba.data.CommunityParser.objects
 import dev.hydrogen.tieba.data.CommunityParser.text
 import dev.hydrogen.tieba.data.CommunityParser.number
 
-internal suspend fun TiebaApi.webGet(path: String, fields: Map<String, String>): JSONObject {
+internal suspend fun TiebaApi.webGet(path: String, fields: Map<String, String>, referer: String = "https://tieba.baidu.com/"): JSONObject {
     val url = (NativeProtocol.WEB_HOST + path).toHttpUrl().newBuilder().apply { fields.forEach { (k,v) -> addQueryParameter(k,v) } }.build()
     val builder = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 12) HydrogenTieba")
-        .header("Referer", "https://tieba.baidu.com/").header("Accept", "application/json")
+        .header("Referer", referer).header("Accept", "application/json")
     if (BaiduSession.hasLoginCookie()) builder.header("Cookie", BaiduSession.cookies())
     val data = try { JSONObject(execute(builder.build())) } catch (error: org.json.JSONException) { throw IOException("贴吧返回验证页面，请在官方页面完成验证后重试", error) }
     NativeProtocol.ensureSuccess(data)
@@ -61,8 +61,8 @@ internal suspend fun TiebaApi.forumIdentity(person: Person, fid: String): Person
         role = text(level,"role_name").takeIf { it in listOf("吧主","小吧主","吧务") } ?: person.role)
 }
 
-internal suspend fun TiebaApi.userContents(uid: String, threads: Boolean, page: Int): ContentPage {
-    val data = request("/c/u/feed/userpost", mapOf("uid" to uid, "pn" to "$page", "rn" to "20", "is_thread" to if (threads) "1" else "0", "need_content" to "1"), authenticated = true)
+internal suspend fun TiebaApi.userContents(uid: String, threads: Boolean, page: Int, publicOnly: Boolean = false): ContentPage {
+    val data = request("/c/u/feed/userpost", mapOf("uid" to uid, "pn" to "$page", "rn" to "20", "is_thread" to if (threads) "1" else "0", "need_content" to "1"), authenticated = true, anonymous = publicOnly)
     if (!data.has("post_list") && !data.has("hide_post")) throw IOException("贴吧未返回帖子列表，请重试")
     if (data.optInt("hide_post") == 1) throw IOException("此用户设置了隐藏发帖记录")
     val records = data.optJSONArray("post_list")
@@ -73,6 +73,7 @@ internal suspend fun TiebaApi.userContents(uid: String, threads: Boolean, page: 
             .put("portrait", text(item,"user_portrait"))
         val parts = content(item.optJSONArray("content") ?: item.optJSONArray("abstract"))
         val result = thread(item, text(item,"forum_name")).copy(id=tid, author=IdentityParser.person(author),
+            timestamp = number(item, "create_time", "post_time", "time") ?: 0L,
             excerpt=parts.joinToString("") { it.text }, images=parts.map { it.image }.filter(String::isNotBlank).take(3),
             imageSources=parts.mapNotNull { it.imageSource })
         UserContent(result, text(item,"post_id", "pid"), parts.joinToString("") { it.text }, item.optInt("is_post_deleted") == 1)
@@ -127,10 +128,14 @@ internal suspend fun TiebaApi.updateProfile(name: String, intro: String, gender:
     request("/c/c/profile/modify",mapOf("nick_name" to name, "intro" to intro, "sex" to "$gender", "tbs" to tbs()),authenticated=true)
 }
 
-internal suspend fun TiebaApi.signForum(name: String, token: String, session: WriteSession? = null): ForumSignResult {
+internal suspend fun TiebaApi.signForum(name: String, token: String, session: WriteSession? = null,
+    onExperience: (Long) -> Unit = {}): ForumSignResult {
     try {
-        return ForumSignParser.result(request("/c/c/forum/sign", mapOf("kw" to name, "tbs" to token,
-            "_client_version" to "22.13.1.1"), authenticated = true, session = session))
+        val data = request("/c/c/forum/sign", mapOf("kw" to name, "tbs" to token,
+            "_client_version" to "22.13.1.1"), authenticated = true, session = session)
+        val result = ForumSignParser.result(data)
+        if (result == ForumSignResult.Signed) ForumSignParser.experience(data)?.let(onExperience)
+        return result
     } catch (e: kotlinx.coroutines.CancellationException) { throw e
     } catch (e: LoginExpiredException) { throw e
     } catch (e: Exception) {

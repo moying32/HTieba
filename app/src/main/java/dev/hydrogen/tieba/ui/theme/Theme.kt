@@ -75,11 +75,16 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-internal fun HydrogenTheme(mode: ThemeMode, accent: String = "326A54", style: VisualStyle = VisualStyle.Liquid,
-    custom: ThemePack? = null, glassPalette: GlassPalette = GlassPalette.Mist,
-    scriptFonts: ScriptFontFamilies = ScriptFontFamilies(), content: @Composable () -> Unit) {
+internal fun HydrogenTheme(mode: ThemeMode, accent: String = GlassPalette.Ink.accent, style: VisualStyle = VisualStyle.Liquid,
+    custom: ThemePack? = null, glassPalette: GlassPalette = GlassPalette.Ink,
+    scriptFonts: ScriptFontFamilies = ScriptFontFamilies(), wallpaperColors: Boolean = false, content: @Composable () -> Unit) {
     val dark = mode == ThemeMode.Dark || (mode == ThemeMode.System && isSystemInDarkTheme())
-    val seed = runCatching { Color(0xFF000000 or accent.toLong(16)) }.getOrDefault(Color(0xFF326A54))
+    val manual = runCatching { Color(0xFF000000 or accent.toLong(16)) }.getOrDefault(Color(0xFF326A54))
+    val seed = if (wallpaperColors && android.os.Build.VERSION.SDK_INT >= 31) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        if (dark) androidx.compose.material3.dynamicDarkColorScheme(context).primary
+        else androidx.compose.material3.dynamicLightColorScheme(context).primary
+    } else manual
     val effectiveStyle = if (custom == null) style else VisualStyle.Liquid
     val claude = custom == null && effectiveStyle == VisualStyle.Claude
     val family = if (claude) anthropicFamily(R.font.anthropic_sans) else appFontFamily(custom?.font ?: AppFont.System)
@@ -129,7 +134,7 @@ internal fun readableTone(seed: Color, background: Color, minimum: Float = 4.5f)
 }
 
 internal fun customColorScheme(seed: Color, dark: Boolean, style: VisualStyle = VisualStyle.Liquid,
-    glassPalette: GlassPalette = GlassPalette.Mist): ColorScheme {
+    glassPalette: GlassPalette = GlassPalette.Ink): ColorScheme {
     val palette = if (style == VisualStyle.Liquid) glassPalette.colors(dark)
         else requireNotNull(if (dark) style.design.dark else style.design.light)
     val base = paletteColorScheme(palette, seed, dark)

@@ -4,15 +4,16 @@
 
 [在 B 站观看介绍视频](https://www.bilibili.com/video/BV1rjsV6KEex/) · [GitHub Releases](https://github.com/moying32/HTieba/releases) · [版本更新日志](docs/CHANGELOG.md)
 
-## 0.9.2 开发预览版
+## 0.9.4-rc.3 预发行版
 
-版本码 **66**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.2) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.2/HTieBa-0.9.2.apk)
+版本码 **73**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.4-rc.3) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.4-rc.3/HTieBa-0.9.4-rc.3.apk)
 
-- 重做「像素」主题：更新浅色与深色配色，加入 48 枚点阵图标，覆盖导航、帖子操作和消息分类。
-- 像素主题支持预设色和六位十六进制自定义色。可预览选中态、按钮和部分图标的颜色，应用后会保留设置。
-- 主题选择使用像素房屋缩略图；首页使用文字标题「氢贴吧」。
+- 新增吧内搜索，支持按时间或相关度排序、筛选主题帖及定位命中的回复。评论屏蔽词支持关键词与正则，可展开被折叠的楼层。
+- 支持收藏帖子图片并在评论编辑器选用，也可按帖子或楼层批量存图。
+- 新增全局只读、关注吧置顶和双列布局、定时签到与快捷设置入口。顶部和底栏提供更多自定义选项。
+- 修复有真实 1 楼的帖子漏显示投票的问题，保留回复排序、跳页和楼层定位。
 
-397 项单元测试通过，发布 Lint 无错误。单台 Android 16 已验证覆盖安装、浅深色和 150% 字号、消息分类、长帖阅读、回复编辑器及自定义色重启后保留。
+402 项单元测试通过，发布 Lint 无错误。单台 Android 16 验证了覆盖安装、投票卡片显示、跳页后回到主帖，以及一次真实单选投票提交与回读。
 
 ## 主要功能
 
@@ -29,7 +30,7 @@
 .\gradlew.bat :app:assembleRelease
 ```
 
-首次运行需下载 Gradle 8.13 和构建依赖。输出位于 `app/build/outputs/apk/release/app-release.apk`。本机生成的测试签名可能与 GitHub APK 不同；覆盖安装需要证书一致。使用和发布规则见[应用内更新](docs/app-updates.md)。
+首次运行需下载 Gradle 8.13 和构建依赖。输出位于 `app/build/outputs/apk/release/app-release.apk`。默认构建输出未签名。用 `-PhtiebaPreviewSigning=true` 生成本机预览签名包；覆盖安装要求证书一致。见[应用内更新与签名](docs/app-updates.md)和[隐私与数据存储](docs/privacy.md)。
 
 ## 制作与授权
 

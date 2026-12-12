@@ -36,6 +36,10 @@ class MainActivity : ComponentActivity() {
         openIncomingLink(intent)
     }
     private fun openIncomingLink(intent: Intent) {
+        if (intent.action == dev.hydrogen.tieba.data.ForumSignTileService.Action) {
+            model.openSignTile()
+            return
+        }
         model.reminders.destination(intent)?.let { destination ->
             model.requestNotice(destination)
             return

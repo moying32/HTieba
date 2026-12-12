@@ -94,6 +94,10 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             SettingsEntry("检查更新", "当前 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME} · 启动时自动检查") { openPage("updates") }
                         }
                         "appearance" -> {
+                            val preferences = model.discoveryPreferences
+                            PreferenceSwitch("跟随系统壁纸取色", "Android 12 及以上，关闭后使用手动配色",
+                                preferences.wallpaper, android.os.Build.VERSION.SDK_INT >= 31) { preferences.wallpaper = it }
+                            PreferenceSwitch("顶栏着色", "在页面顶栏使用当前主题的强调色", preferences.coloredHeader) { preferences.coloredHeader = it }
                             StylePicker(model)
                             if (model.customTheme == null && model.visualStyle == VisualStyle.Liquid) GlassPreferences(model)
                             if (currentDesign.finish != SurfaceFinish.Solid && (model.customTheme != null || model.visualStyle != VisualStyle.Liquid))
@@ -166,6 +170,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             CachePreferences()
                         }
                         "privacy" -> {
+                            PreferenceSwitch("全局只读模式", "限制账号写入，保留浏览、登录和本机操作", model.accountReadOnly, model::changeAccountReadOnly)
                             SettingsEntry("本机内容过滤", "管理这台设备上隐藏的帖子与屏蔽规则") { openPage("privacy-filters") }
                             SettingsEntry("百度云黑名单", "按当前百度账号管理关注、互动和私信限制") { openPage("cloud-blacklist") }
                             ReminderSettings(model)
@@ -183,11 +188,12 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                         "interaction" -> {
                             PreferenceSwitch("显示玻璃效果", "在玻璃主题中启用背景采样", model.richEffects, model::changeRichEffects)
                             PreferenceSwitch("减弱动效", "减少页面位移和按压缩放", model.reduceMotion, model::changeReduceMotion)
+                            DiscoveryPreferenceRows(model)
                             PreferenceSwitch("自动收起导航", "向下刷帖时隐藏，向上滚动时恢复", model.autoHideNavigation, model::changeAutoHideNavigation)
                         }
                         "account" -> {
                             AccountDetails(model)
-                            PreferenceSwitch("旧版私信连接", "首次登录凭据缺少 HTTPS 保护；关闭后停止原生私信同步和发送，吧群与官方入口仍可使用。", model.chats.privateEnabled, model.chats::changePrivateEnabled)
+                            PreferenceSwitch("旧版私信连接", "首次登录凭据缺少 HTTPS 保护，默认关闭。可使用官方私信入口，吧群照常使用。", model.chats.privateEnabled, model.chats::changePrivateEnabled)
                             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 BubbleOutlinedButton(onClick = model::refreshAccount, enabled = !model.account.loading && model.pending == null, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text(if (model.account.loading) "正在刷新" else "刷新账号") }
                                 BubbleTextButton(onClick = { if (model.account.loggedIn) logout = true else model.login() }, enabled = model.pending == null, modifier = Modifier.heightIn(min = LocalTouchTarget.current)) { Text(if (model.account.loggedIn) "退出登录" else "登录百度账号") }
@@ -400,8 +406,12 @@ private fun StylePicker(model: TiebaViewModel) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HydrogenTheme(model.theme, if (selected) model.accentColor else style.defaultAccent, style,
-                        glassPalette = model.glassPalette) {
+                    val previewAccent = when {
+                        selected -> model.accentColor
+                        style == VisualStyle.Liquid -> model.glassPalette.accent
+                        else -> style.defaultAccent
+                    }
+                    HydrogenTheme(model.theme, previewAccent, style, glassPalette = model.glassPalette) {
                         val preview = MaterialTheme.colorScheme
                         Surface(shape = if (style == VisualStyle.Pixel) PixelStepShape else MaterialTheme.shapes.small,
                             color = preview.background,

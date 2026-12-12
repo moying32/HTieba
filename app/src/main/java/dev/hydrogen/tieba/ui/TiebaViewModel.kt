@@ -21,6 +21,12 @@ import dev.hydrogen.tieba.data.VisualStyle
 import dev.hydrogen.tieba.data.ThreadItem
 import dev.hydrogen.tieba.data.TiebaApi
 import dev.hydrogen.tieba.data.AccountState
+import dev.hydrogen.tieba.data.PublicActivityRecord
+import dev.hydrogen.tieba.data.PublicActivityResult
+import dev.hydrogen.tieba.data.indexedPublicReplies
+import dev.hydrogen.tieba.data.searchSuggestions
+import dev.hydrogen.tieba.data.submitPoll
+import dev.hydrogen.tieba.data.verifiedSession
 import dev.hydrogen.tieba.data.BaiduSession
 import dev.hydrogen.tieba.data.LoginExpiredException
 import dev.hydrogen.tieba.data.TiebaRejectedException
@@ -80,7 +86,8 @@ data class PanelState(val key: Long, val kind: PanelKind, val uid: String = "", 
     val people: List<UserProfile> = emptyList(), val profile: UserProfile? = null, val forums: List<ForumItem> = emptyList(),
     val query: String = "", val searchKind: SearchKind = SearchKind.Thread, val results: SearchPage = SearchPage(),
     val profileSection: ProfileSection = ProfileSection.Threads,
-    val refreshing: Boolean = false, val appendFailed: Boolean = false, val searchAppendError: String? = null)
+    val refreshing: Boolean = false, val appendFailed: Boolean = false, val searchAppendError: String? = null,
+    val forumSearch: ForumSearchScope? = null, val forumMatches: List<ForumSearchMatch> = emptyList())
 enum class ProfileSection(val label: String) { Threads("帖子"), Replies("回复"), Forums("关注的吧") }
 
 internal data class InboxPage(val items: List<Notice> = emptyList(), val page: Int = 0,
@@ -95,6 +102,28 @@ internal data class FontSettingsFeedback(val text: String, val isError: Boolean 
 
 class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     private val store = LocalStore(application)
+    internal val signSchedule = dev.hydrogen.tieba.data.ForumSignSchedule(application)
+    internal var signPreferencesOpen by mutableStateOf(false)
+    private var pendingSignTile = false
+    internal fun openSignTile() {
+        if (account.loggedIn) openPanel(PanelKind.Forums) else pendingSignTile = true
+    }
+    internal val discoveryPreferences = DiscoveryPreferences(application)
+    private val writePolicy = dev.hydrogen.tieba.data.AccountWritePolicy
+    var accountReadOnly by mutableStateOf(writePolicy.readOnly)
+        private set
+    fun changeAccountReadOnly(value: Boolean) {
+        writePolicy.readOnly = value
+        accountReadOnly = value
+        signSchedule.schedule()
+    }
+    private fun writableAction(): Boolean {
+        if (!accountReadOnly) return true
+        messages.tryEmit("全局只读模式已开启")
+        return false
+    }
+    internal val floorImageDownloads = FloorImageDownloads(application, viewModelScope, ::resolveImageGallery)
+    internal val stickers = StickerController(StickerCollection(application, store), viewModelScope)
     internal val readingBackup = ReadingBackupController(viewModelScope, application.contentResolver, store) {
         bookmarks = store.bookmarks()
         history = store.history()
@@ -140,6 +169,16 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun unblockAuthor(id: String) = saveFilters(contentFilters.copy(users = contentFilters.users - id))
     fun unblockForum(name: String) = saveFilters(contentFilters.copy(forums = contentFilters.forums - name))
+    fun addCommentKeyword(input: String, regex: Boolean): String? {
+        contentFilters.commentKeywordError(input, regex)?.let { return it }
+        saveFilters(contentFilters.addCommentKeyword(input, regex))
+        return null
+    }
+
+    fun removeCommentKeyword(rule: CommentKeyword) {
+        saveFilters(contentFilters.copy(commentKeywords = contentFilters.commentKeywords - rule))
+    }
+
     fun restoreHiddenThreads() {
         val count = contentFilters.threads.size
         if (count == 0) return
@@ -492,7 +531,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var streamJob: Job? = null
     private var followingJob: Job? = null
-    var followingSelected by mutableStateOf(false)
+    var followingSelected by mutableStateOf(!discoveryPreferences.recommendation)
         private set
     var following by mutableStateOf(FeedState())
         private set
@@ -547,6 +586,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     init {
+        stickers.reload()
         if (customTheme == null) store.customThemeId = null
         restoreFonts()
         loadStream(true)
@@ -678,13 +718,71 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
 
     internal fun openSharedLink(input: String) {
         val link = parseTiebaLink(input)
-        if (link == null) messages.tryEmit("未找到可打开的贴吧帖子或吧链接") else openTiebaLink(link)
+        if (link != null) openTiebaLink(link)
+        else if (dev.hydrogen.tieba.data.parsePublicUid(input) != null) openUid(input)
+        else messages.tryEmit("未找到可打开的贴吧链接或用户 UID")
+    }
+
+    internal var userLookupOpen by mutableStateOf(false)
+    internal fun openUserLookup() { userLookupOpen = true }
+    internal fun openUid(input: String): Boolean {
+        val uid = dev.hydrogen.tieba.data.parsePublicUid(input, allowBare = true) ?: return false
+        userLookupOpen = false
+        openPanel(PanelKind.User, uid)
+        return true
+    }
+
+    internal suspend fun suggestions(query: String, forum: Boolean) = api.searchSuggestions(query, forum)
+
+    internal suspend fun publicActivity(uid: String, usePublicIndex: Boolean): PublicActivityResult {
+        val records = mutableListOf<PublicActivityRecord>()
+        val coverage = mutableListOf<String>()
+        for (topics in listOf(true, false)) {
+            val label = if (topics) "主题帖" else "回帖"
+            var more = false
+            try {
+                for (page in 1..5) {
+                    val result = api.userContents(uid, topics, page, publicOnly = true)
+                    result.items.filter { !it.deleted }.forEach { item ->
+                        records += PublicActivityRecord(topics, item.thread.id, item.postId, item.thread.forum,
+                            item.thread.title, item.text, item.thread.timestamp)
+                    }
+                    more = result.hasMore
+                    if (!more) break
+                }
+                coverage += "$label：${when {
+                    more -> "已读取前 5 页，仍有更多"
+                    !topics && records.none { !it.topic } -> "贴吧接口未返回回帖，实际记录可能更多"
+                    else -> "已读到接口末页"
+                }}"
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) { coverage += "$label：${friendly(error)}" }
+        }
+        if (usePublicIndex) {
+            var readPages = 0
+            var readRows = 0
+            try {
+                for (page in 1..5) {
+                    val rows = api.indexedPublicReplies(uid, page)
+                    if (rows.isEmpty()) break
+                    records += rows
+                    readRows += rows.size
+                    readPages++
+                }
+                coverage += "eztb 索引：读取 $readPages 页、$readRows 条回帖，覆盖范围以索引为准"
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { coverage += "eztb 索引：查询暂不可用，已保留读取的 $readRows 条记录" }
+        }
+        return PublicActivityResult(records.distinctBy { row ->
+            listOf(row.topic, row.thread, if (row.topic) "" else row.post.ifBlank { "${row.timestamp}:${row.body}" })
+        }, coverage)
     }
 
     fun navigateInput(input: String) {
         val value = input.trim()
         if (value.isEmpty()) return
         parseTiebaLink(value)?.let { openTiebaLink(it); return }
+        dev.hydrogen.tieba.data.parsePublicUid(value)?.let { openUid(it); return }
         searchThreadTarget(value, SearchKind.Thread)?.let { openTiebaLink(TiebaLink.Thread(it)); return }
         if (value.contains("://")) { messages.tryEmit("请输入吧名或贴吧帖子链接"); return }
         openForum(value.removeSuffix("吧").ifBlank { value })
@@ -739,15 +837,20 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openThread(id: String, summary: ThreadItem? = null) = openThread(id, summary, null)
 
-    private fun openThread(id: String, summary: ThreadItem?, fromExtras: ForumExtrasSession?) = navigate(PageAction.Open) {
+    private fun openThread(id: String, summary: ThreadItem?, fromExtras: ForumExtrasSession?,
+        targetId: String = "", nested: Boolean = false) = navigate(PageAction.Open) {
         if (reading?.id == id) return@navigate
         rememberSurface("thread", fromExtras)
         if (fromExtras != null) forumInfoOpen = false
         closeFloor()
         readingJob?.cancel()
         reading = ReadingState(id, summary)
-        summary?.let { history = store.rememberThread(it) }
-        loadReplies(refresh = true)
+        if (targetId.isEmpty()) {
+            summary?.let { history = store.rememberThread(it) }
+            loadReplies(refresh = true)
+        } else {
+            jumpToPage(1, targetId, isFloor = nested, verifyNested = nested, recordVisit = true)
+        }
     }
 
     fun closeThread() = navigate(PageAction.Back) {
@@ -894,7 +997,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         loadReplies(true)
     }
 
-    fun jumpToPage(page: Int, postId: String = "", isFloor: Boolean = false, verifyNested: Boolean = false) {
+    fun jumpToPage(page: Int, postId: String = "", isFloor: Boolean = false, verifyNested: Boolean = false,
+        recordVisit: Boolean = false) {
         val current = reading ?: return
         if (page < 1) return
         readingJob?.cancel(); reading = current.copy(loading = true, error = null, loadingMore = false)
@@ -935,6 +1039,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     onlyAuthor = if (postId.isBlank()) current.onlyAuthor else false, firstLoadedPage = result.page,
                     postPages = emptyMap(), restoredPostId = "", restoreOffset = 0,
                     positionRequest = current.positionRequest + 1, targetPostId = anchor, sort = sort, error = null, appendError = null)
+                if (recordVisit && reading?.id == current.id) history = store.rememberThread(result.thread)
                 if (postId.isNotBlank() && anchor.isBlank()) messages.tryEmit("已打开原帖，暂时无法定位到目标回复")
                 if (reading?.id == current.id && parent != null && parent.id != postId) {
                     if (confirmed != null) {
@@ -973,6 +1078,41 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         panelJob?.cancel(); readingJob?.cancel(); closeFloor(); reading = null
         panel = PanelState(System.nanoTime(), kind, uid, profile = account.profile.takeIf { uid == account.uid }, loading = kind != PanelKind.Search)
         if (kind != PanelKind.Search) loadPanel(true) else if(hotTopics.isEmpty()) loadHotTopics()
+    }
+
+    internal fun openForumSearch(name: String, id: String) = navigate(PageAction.Open) {
+        if (!forumOpen || forum != name || panel != null || reading != null) return@navigate
+        panelJob?.cancel()
+        panel = PanelState(System.nanoTime(), PanelKind.Search, loading = false,
+            forumSearch = ForumSearchScope(name, id, history = store.forumSearchHistory(name)))
+    }
+
+    internal fun submitForumSearch(key: Long, query: String, order: ForumSearchOrder, topicsOnly: Boolean) {
+        val current = panel?.takeIf { it.key == key } ?: return
+        val scope = current.forumSearch ?: return
+        val input = query.trim().take(100)
+        val sameQuery = input == current.query && order == scope.order && topicsOnly == scope.topicsOnly
+        if (sameQuery && (current.loading || input.isBlank())) return
+        if (input.isNotBlank()) store.rememberForumSearch(scope.name, input)
+        panelJob?.cancel()
+        panel = current.copy(query = input,
+            forumSearch = scope.copy(order = order, topicsOnly = topicsOnly, history = store.forumSearchHistory(scope.name)),
+            forumMatches = if (sameQuery) current.forumMatches else emptyList(),
+            page = if (sameQuery) current.page else 0, hasMore = sameQuery && current.hasMore,
+            loading = false, refreshing = false, error = null, searchAppendError = null, appendFailed = false)
+        if (input.isNotBlank()) loadPanel(true)
+    }
+
+    internal fun clearForumSearchHistory(key: Long) {
+        val current = panel?.takeIf { it.key == key } ?: return
+        val scope = current.forumSearch ?: return
+        store.clearForumSearchHistory(scope.name)
+        panel = current.copy(forumSearch = scope.copy(history = emptyList()))
+    }
+
+    internal fun openForumSearchMatch(key: Long, match: ForumSearchMatch) {
+        if (panel?.key != key || reading != null) return
+        openThread(match.thread.id, match.thread.takeIf { match.targetId.isEmpty() }, null, match.targetId, match.nested)
     }
 
     fun openUser(person: Person) {
@@ -1061,9 +1201,18 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     PanelKind.EditProfile -> result = result.copy(profile = api.profile(current.uid))
                     PanelKind.Search -> {
                         if (current.query.isNotBlank()) {
-                            val data = api.search(current.query, current.searchKind, page)
-                            val merged = current.results.withNext(data, refresh)
-                            result = result.copy(results = merged, hasMore = merged.hasMore)
+                            val scope = current.forumSearch
+                            if (scope != null) {
+                                val data = api.searchForum(current.query, scope, page)
+                                val previous = if (refresh) emptyList() else current.forumMatches
+                                result = result.copy(forumMatches = (previous + data.matches).distinctBy { it.key },
+                                    hasMore = data.hasMore,
+                                    forumSearch = scope.copy(history = panel?.forumSearch?.history.orEmpty()))
+                            } else {
+                                val data = api.search(current.query, current.searchKind, page)
+                                val merged = current.results.withNext(data, refresh)
+                                result = result.copy(results = merged, hasMore = merged.hasMore)
+                            }
                         }
                     }
                 }
@@ -1079,6 +1228,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun mutate(key: String, operation: suspend () -> Unit, success: () -> Unit) {
+        if (!writableAction()) return
         if (pending != null || !requireAccount()) return
         pending = key
         interactionJob = viewModelScope.launch {
@@ -1099,6 +1249,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     fun showCloudWrite() { cloudWriteVisible = cloudWrite != null }
 
     fun cloudSave(thread: ThreadItem, remove: Boolean = false) {
+        if (!writableAction()) return
         if (pending != null || !requireAccount()) return
         val unresolved = cloudWrite?.takeIf { it.owner == account.uid && it.uncertain } ?: store.cloudWrite(account.uid)
         if (unresolved != null) { cloudWrite = unresolved; cloudWriteVisible = true; return }
@@ -1264,13 +1415,19 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signForum(name: String) {
+        if (!writableAction()) return
+        if (dev.hydrogen.tieba.data.ForumSignExecution.mutex.isLocked) {
+            messages.tryEmit("批量签到正在运行，请稍后再试")
+            return
+        }
         val owner = account.uid
         val session = BaiduSession.cookie("BDUSS")
         var result = ForumSignResult.Signed
+        var points: Long? = null
         mutate("sign:$name", {
             val token = api.tbs(owner)
             if (BaiduSession.cookie("BDUSS") != session) throw LoginExpiredException()
-            result = api.signForum(name, token)
+            result = api.signForum(name, token) { points = it }
         }) {
             val previous = forumSignState.takeIf { it.owner == account.uid && it.day == signDay() } ?: ForumSignState(owner = account.uid, day = signDay())
             val status = if (result == ForumSignResult.Signed) ForumSignStatus.Signed else ForumSignStatus.AlreadySigned
@@ -1278,7 +1435,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 else previous.entries + ForumSignEntry(ForumItem("", name), status)
             forumSignState = previous.copy(entries = entries)
             reflectSignedForum(name)
-            messages.tryEmit(if (result == ForumSignResult.Signed) "${name}吧签到成功" else "${name}吧今日已签到")
+            messages.tryEmit(if (result == ForumSignResult.Signed) "${name}吧签到成功${points?.let { " · 经验 +$it" }.orEmpty()}" else "${name}吧今日已签到")
         }
     }
 
@@ -1287,29 +1444,32 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startForumSignIn(retryFailed: Boolean = false, resume: Boolean = false) {
-        if (pending != null || !requireAccount()) return
+        if (!writableAction() || pending != null || !requireAccount()) return
         val owner = account.uid
         val day = signDay()
         val readSession = signReadSession(owner)
         val previous = currentForumSignState.takeIf { it.owner == owner } ?: ForumSignState(owner = owner, day = day)
         if (retryFailed && previous.failed == 0) return
         if (resume && previous.waiting == 0) return
+        val mutex = dev.hydrogen.tieba.data.ForumSignExecution.mutex
+        if (!mutex.tryLock()) { messages.tryEmit("定时签到正在运行，请稍后查看结果"); return }
+        val skips = signSchedule.skips(owner)
         pending = "sign-all"
         signStatusJob?.cancel()
-        val useBatch = !retryFailed && !resume && !previous.batchAttempted
+        val useBatch = skips.isEmpty() && !retryFailed && !resume && !previous.batchAttempted
         val cached = signSnapshot?.takeIf { useBatch && it.owner == owner && it.day == day &&
             android.os.SystemClock.elapsedRealtime() - it.readAt < 60_000 }
         signSnapshot = null
         forumSignState = previous.copy(running = true, loading = true, stopRequested = false, stopped = false, error = null)
         interactionJob = viewModelScope.launch {
             try {
-                fun shouldStop() = forumSignState.stopRequested || account.uid != owner || signDay() != day
+                fun shouldStop() = forumSignState.stopRequested || accountReadOnly || account.uid != owner || signDay() != day
                 val readback = if (useBatch) null else api.verifyForumSignStatuses(readSession)
                 if (readback?.forums?.isEmpty() == true) readback.error?.let { throw it }
                 val forums = readback?.forums ?: cached?.forums ?: api.followedForumsWithSigns(readSession)
                 if (shouldStop()) { forumSignState = forumSignState.copy(stopped = true); return@launch }
                 val mode = if (retryFailed) ForumSignMode.Failed else if (resume) ForumSignMode.Remaining else ForumSignMode.All
-                val selected = prepareForumSigns(forums, previous.entries, mode)
+                val selected = prepareForumSigns(forums.filterNot { it.name in skips }, previous.entries, mode)
                 val selectedByName = selected.associateBy { it.forum.name }
                 val old = previous.entries.associateBy { it.forum.name }
                 val entries = forums.map { selectedByName[it.name] ?: old[it.name]?.copy(forum = it) ?: ForumSignEntry(it) }
@@ -1356,7 +1516,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     entries = forumSignState.entries.map { if (it.status == ForumSignStatus.Signing) it.copy(status = ForumSignStatus.Failed, message = "结果未确认，请查看该吧后重试") else it })
                 pending = null
             }
-        }
+        }.also { job -> job.invokeOnCompletion { mutex.unlock() } }
     }
     fun removeHistory(id: String) = removeHistory(setOf(id))
     fun removeHistory(ids: Set<String>) {
@@ -1369,6 +1529,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPublishing() = navigate(PageAction.Open) {
+        if (!writableAction()) return@navigate
         if (publishing?.sending == true || (panel?.kind == PanelKind.Publish && reading == null)) return@navigate
         val owner = account.uid.ifBlank { "guest" }
         if (publishing?.owner != owner) publishing = PublishingDraft.decode(owner, store.draft("publish:$owner"), forum)
@@ -1403,6 +1564,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun publishThread() {
+        if (!writableAction()) return
         val draft = publishing ?: return
         if (draft.sending || draft.uncertain || pending != null || !requireAccount()) return
         if (draft.owner != account.uid) { publishing = draft.copy(error = "账号已变化，请保存关闭后重新打开编辑器"); return }
@@ -1534,6 +1696,58 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
             excerpt = summary.excerpt.ifBlank { previous.excerpt })
         if (previous == updated) return this
         return copy(threads = threads.toMutableList().apply { set(index, updated) })
+    }
+
+    internal var pollVerification by mutableStateOf(setOf<Pair<String, String>>())
+        private set
+
+    internal fun updateVote(thread: ThreadItem, choices: Set<Int>?) {
+        if (pending != null || reading?.id != thread.id) return
+        if (choices != null && (!writableAction() || !requireAccount())) return
+        val owner = account.uid
+        val key = owner to thread.id
+        if (choices != null && key in pollVerification) return
+        pending = "vote:${thread.id}"
+        interactionJob = viewModelScope.launch {
+            try {
+                var error: Exception? = null
+                if (choices != null) {
+                    val session = api.verifiedSession(owner)
+                    val latest = api.detail(thread.id, 1).thread
+                    val ballot = latest.poll?.ballot ?: throw java.io.IOException("贴吧未返回完整投票详情")
+                    if (ballot.voted || ballot.closed(System.currentTimeMillis() / 1000)) {
+                        reading?.takeIf { it.id == thread.id && account.uid == owner }?.let { current ->
+                            reading = current.copy(summary = current.summary?.copy(poll = latest.poll))
+                        }
+                        return@launch
+                    }
+                    session.requireCurrent()
+                    pollVerification += key
+                    try { api.submitPoll(latest, choices, session) }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (failure: Exception) { error = failure }
+                    session.requireCurrent()
+                }
+                val result = api.detail(thread.id, 1).thread.poll
+                if (account.uid != owner) return@launch
+                val confirmed = result?.ballot
+                if (confirmed != null) {
+                    reading?.takeIf { it.id == thread.id }?.let { reading = it.copy(summary = it.summary?.copy(poll = result)) }
+                    if (confirmed.voted || error is TiebaRejectedException || choices == null || confirmed.closed(System.currentTimeMillis() / 1000)) {
+                        pollVerification -= key
+                    }
+                }
+                messages.tryEmit(when {
+                    confirmed?.voted == true -> "已确认投票结果"
+                    error is TiebaRejectedException -> friendly(error)
+                    key in pollVerification -> "投票结果待确认，请查看服务器结果"
+                    confirmed == null -> "贴吧未返回完整投票详情"
+                    else -> "已刷新投票结果"
+                })
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) { expireIfNeeded(error); messages.tryEmit(friendly(error)) }
+            finally { if (pending == "vote:${thread.id}") pending = null }
+        }
     }
 
     fun loadReplies(refresh: Boolean = false) {
@@ -1890,6 +2104,9 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = api.account()
                 account = result
+                if (!result.loading) {
+                    signSchedule.owner = result.uid.takeIf { result.loggedIn }.orEmpty()
+                }
                 reminders.accountChanged(result.uid.takeIf { result.loggedIn }.orEmpty())
                 if (previous.uid != result.uid || previous.loggedIn != result.loggedIn) {
                     invalidatePrivateBackups()
@@ -1911,6 +2128,10 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     if (reading != null) loadReplies(true)
                 }
                 resumeTask(result.uid)
+                if (pendingSignTile && !result.loading) {
+                    pendingSignTile = false
+                    openPanel(PanelKind.Forums)
+                }
                 openPendingNotice(result)
                 prefetchSignStatuses()
             } catch (error: CancellationException) { throw error
@@ -1964,6 +2185,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun like(thread: ThreadItem, post: PostItem? = null) {
+        if (!writableAction()) return
         if (pending != null || !requireAccount()) return
         val key = "like:${thread.id}:${post?.id.orEmpty()}"
         pending = key
@@ -2020,6 +2242,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openComposer(parent: PostItem? = null, target: PostItem? = null) {
+        if (!writableAction()) return
         val thread = reading?.summary ?: return
         if (parent != null && parent.floor <= 0) {
             if (pending != null) return
@@ -2051,6 +2274,13 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (current.sending || current.uncertain || value.length > 10000) return
         composer = current.copy(text = value, error = null)
         store.saveCommentDraft(current.draftKey, value, current.images)
+    }
+
+    internal fun attachSticker(draftKey: String, sticker: SavedSticker) {
+        val current = composer?.takeIf { it.draftKey == draftKey && !it.sending && !it.uncertain } ?: return
+        if (stickers.busy || sticker !in stickers.entries || current.images.size >= DraftAttachments.ReplyLimit ||
+            current.images.any { it.uri == sticker.uri }) return
+        editCommentImages(draftKey, current.images + DraftImage(sticker.uri))
     }
 
     fun editCommentImages(draftKey: String, images: List<DraftImage>) {
@@ -2096,6 +2326,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendComment() {
+        if (!writableAction()) return
         val original = composer ?: return
         val current = if (original.owner == "guest" && account.loggedIn) original.copy(owner = account.uid) else original
         if (pending != null || current.sending || current.uncertain || !current.hasContent || !requireAccount()) return
@@ -2210,6 +2441,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (pendingNotice != null) messages.tryEmit("暂时无法确认账号，请稍后在消息中查看互动")
         pendingNotice = null
         account = AccountState(loading = loggingOut, error = message)
+        signSchedule.owner = ""
         chatJob?.cancel()
         groupChats = GroupChatsState()
         chats.bind(account)

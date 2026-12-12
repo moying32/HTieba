@@ -71,10 +71,14 @@ internal object ForumSignParser {
         return FollowedForumPage(forums.distinctBy { it.id.ifBlank { it.name } }, more)
     }
 
+    fun experience(data: JSONObject): Long? = CommunityParser.number(
+        data.optJSONObject("user_info") ?: data.optJSONObject("data")?.optJSONObject("user_info"), "sign_bonus_point")
+        ?.takeIf { it > 0 }
+
     fun result(data: JSONObject): ForumSignResult {
         NativeProtocol.ensureSuccess(data)
         val info = data.optJSONObject("user_info") ?: data.optJSONObject("data")?.optJSONObject("user_info")
-        val points = CommunityParser.number(info, "sign_bonus_point")
+        val points = experience(data)
         return when {
             points != null && points > 0 -> ForumSignResult.Signed
             info?.optString("is_sign_in") == "1" -> ForumSignResult.AlreadySigned

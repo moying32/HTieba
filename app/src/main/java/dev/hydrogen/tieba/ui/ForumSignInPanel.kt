@@ -29,7 +29,7 @@ fun ForumSignInPanel(model: TiebaViewModel) {
             }
             if (state.running) BubbleTextButton(onClick = model::stopForumSignIn, enabled = !state.stopRequested) {
                 Text(if (state.stopRequested) "正在停止" else "停止")
-            } else FilledTonalButton(onClick = { model.startForumSignIn() }, enabled = model.pending == null && !model.account.loading) {
+            } else FilledTonalButton(onClick = { model.startForumSignIn() }, enabled = !model.accountReadOnly && model.pending == null && !model.account.loading) {
                 Text(if (model.account.loggedIn) "一键签到" else "登录签到")
             }
         }
@@ -38,11 +38,12 @@ fun ForumSignInPanel(model: TiebaViewModel) {
             else AppLinearProgressIndicator(progress = { state.completed.toFloat() / state.entries.size }, modifier = Modifier.fillMaxWidth())
             if (state.stopRequested) Text("当前请求结束后停止，已完成结果保留。", style = MaterialTheme.typography.bodySmall)
         }
+        BubbleTextButton(onClick = { model.signPreferencesOpen = true }, enabled = !state.running) { Text("定时签到与跳过名单") }
         state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         if (state.entries.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BubbleTextButton(onClick = { details = true }) { Text("查看签到明细") }
-            if (!state.running && state.failed > 0) BubbleTextButton(onClick = { model.startForumSignIn(retryFailed = true) }, enabled = model.pending == null) { Text("仅重试失败（${state.failed}）") }
-            if (!state.running && state.waiting > 0) BubbleTextButton(onClick = { model.startForumSignIn(resume = true) }, enabled = model.pending == null) { Text("继续未完成（${state.waiting}）") }
+            if (!state.running && state.failed > 0) BubbleTextButton(onClick = { model.startForumSignIn(retryFailed = true) }, enabled = !model.accountReadOnly && model.pending == null) { Text("仅重试失败（${state.failed}）") }
+            if (!state.running && state.waiting > 0) BubbleTextButton(onClick = { model.startForumSignIn(resume = true) }, enabled = !model.accountReadOnly && model.pending == null) { Text("继续未完成（${state.waiting}）") }
         }
     }
     if (details) ModalBottomSheet(onDismissRequest = { details = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

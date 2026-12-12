@@ -14,15 +14,15 @@ internal object NavigationPhysics {
         return (widthPx / targetPx.coerceAtLeast(1)).coerceIn(1, entries - 1)
     }
 
-    fun resist(position: Float): Float = when {
+    fun resist(position: Float, lastSlot: Float = LastSlot): Float = when {
         position < 0f -> position * EdgeResistance
-        position > LastSlot -> LastSlot + (position - LastSlot) * EdgeResistance
+        position > lastSlot -> lastSlot + (position - lastSlot) * EdgeResistance
         else -> position
     }
 
-    fun unresist(position: Float): Float = when {
+    fun unresist(position: Float, lastSlot: Float = LastSlot): Float = when {
         position < 0f -> position / EdgeResistance
-        position > LastSlot -> LastSlot + (position - LastSlot) / EdgeResistance
+        position > lastSlot -> lastSlot + (position - lastSlot) / EdgeResistance
         else -> position
     }
 
@@ -33,10 +33,16 @@ internal object NavigationPhysics {
         return velocity * ((100L - idle) / 60f).coerceIn(0f, 1f)
     }
 
-    fun renderedVelocity(position: Float, velocity: Float): Float =
-        if (position < 0f || position > LastSlot) velocity * EdgeResistance else velocity
+    fun renderedVelocity(position: Float, velocity: Float, lastSlot: Float = LastSlot): Float =
+        if (position < 0f || position > lastSlot) velocity * EdgeResistance else velocity
 
     fun labelCoverage(position: Float, slot: Int) = abs(position - slot).coerceIn(0f, 1f)
+
+    fun configuredDestination(position: Float, velocity: Float, tabs: List<HomeTab>, origin: HomeTab): HomeTab {
+        val projected = (position + (velocity * .06f).coerceIn(-.35f, .35f)).coerceIn(0f, tabs.lastIndex.toFloat())
+        return tabs.withIndex().filter { it.value != HomeTab.Compose }
+            .minWithOrNull(compareBy<IndexedValue<HomeTab>> { abs(it.index - projected) }.thenBy { it.value != origin })?.value ?: origin
+    }
 
     // The middle plus is an action, never a drag destination. Near its centre,
     // settle back towards the starting side unless the user has crossed decisively.
