@@ -251,7 +251,7 @@ class TiebaApi(private val installationId: String = java.util.UUID.randomUUID().
     }
 
     suspend fun floor(threadId: String, postId: String, page: Int): FloorPage {
-        val data = request("/c/f/pb/floor", mapOf("kz" to threadId, "pid" to postId, "pn" to "$page", "rn" to "30"))
+        val data = request("/c/f/pb/floor", NativeProtocol.floorReadingFields(threadId, postId, page))
         return withContext(Dispatchers.Default) {
             val people = users(data)
             val posts = data.optJSONArray("subpost_list").objects().map { post ->

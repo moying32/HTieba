@@ -1,12 +1,17 @@
 # 氢贴吧版本更新日志
 
-按照迭代顺序记录，从 0.1.0 到 0.9.4-rc.3。括号内是 Android 版本码，以 APK 元数据或当时的构建记录为准。日期采用北京时间。有独立验收记录的版本附原文链接。后续新增版本可沿用「改动、验证、来源」的写法。
+按照迭代顺序记录，从 0.1.0 到 0.9.4-rc.4。括号内是 Android 版本码，以 APK 元数据或当时的构建记录为准。日期采用北京时间。有独立验收记录的版本附原文链接。后续新增版本可沿用「改动、验证、来源」的写法。
 
 [0.1–0.4](#0104-原生客户端起步) · [0.5](#05-阅读与交互) · [0.6](#06-输入图库与播放器) · [0.7](#07-聊天稳定性与应用更新) · [0.8](#08-发布流程个人内容与主题)
 
 GitHub 公开预览版有 [0.7.6](https://github.com/moying32/HTieba/releases/tag/v0.7.6)、[0.7.10](https://github.com/moying32/HTieba/releases/tag/v0.7.10)、[0.7.11-dev.3](https://github.com/moying32/HTieba/releases/tag/v0.7.11-dev.3)、[0.8.3](https://github.com/moying32/HTieba/releases/tag/v0.8.3)、[0.8.4](https://github.com/moying32/HTieba/releases/tag/v0.8.4) 和 [0.8.5](https://github.com/moying32/HTieba/releases/tag/v0.8.5)。其他条目来自本地开发、构建或验收记录。
 
 ## 0.9.4 预发行版
+
+### 0.9.4-rc.4（74，2026-12-12）
+
+- 修复楼中楼部分图片显示为「[图片]」占位的问题。展开回复可看到缩略图，点开后可在同一回复的多张图片间切换。
+- 403 项单元测试通过，发布 Lint 无错误。单台 Android 16 验证了覆盖安装、缩略图及大图加载、多图切换和返回原讨论。 [GitHub 预发行版](https://github.com/moying32/HTieba/releases/tag/v0.9.4-rc.4)
 
 ### 0.9.4-rc.3（73）
 

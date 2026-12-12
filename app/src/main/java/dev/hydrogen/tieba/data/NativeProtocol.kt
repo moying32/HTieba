@@ -16,6 +16,12 @@ internal object NativeProtocol {
         "lz" to if (onlyAuthor) "1" else "0", "r" to sort.code,
     )
 
+    // Older client versions omit image segments from nested replies.
+    fun floorReadingFields(threadId: String, parentId: String, page: Int): Map<String, String> = mapOf(
+        "kz" to threadId, "pid" to parentId, "pn" to "$page", "rn" to "30",
+        "_client_version" to "22.13.1.1",
+    )
+
     fun agreeFields(threadId: String, postId: String, undo: Boolean, isComment: Boolean, forumId: String): Map<String, String> {
         require(threadId.toLongOrNull()?.let { it > 0 } == true)
         return buildMap {

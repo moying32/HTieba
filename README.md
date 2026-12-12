@@ -4,16 +4,14 @@
 
 [在 B 站观看介绍视频](https://www.bilibili.com/video/BV1rjsV6KEex/) · [GitHub Releases](https://github.com/moying32/HTieba/releases) · [版本更新日志](docs/CHANGELOG.md)
 
-## 0.9.4-rc.3 预发行版
+## 0.9.4-rc.4 预发行版
 
-版本码 **73**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.4-rc.3) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.4-rc.3/HTieBa-0.9.4-rc.3.apk)
+版本码 **74**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.4-rc.4) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.4-rc.4/HTieBa-0.9.4-rc.4.apk)
 
-- 新增吧内搜索，支持按时间或相关度排序、筛选主题帖及定位命中的回复。评论屏蔽词支持关键词与正则，可展开被折叠的楼层。
-- 支持收藏帖子图片并在评论编辑器选用，也可按帖子或楼层批量存图。
-- 新增全局只读、关注吧置顶和双列布局、定时签到与快捷设置入口。顶部和底栏提供更多自定义选项。
-- 修复有真实 1 楼的帖子漏显示投票的问题，保留回复排序、跳页和楼层定位。
+- 修复展开楼中楼后部分回复的图片只显示为「[图片]」的问题。支持直接查看缩略图、打开大图并切换同一回复中的多张图片。
+- 吧内搜索、评论屏蔽、收藏表情和定时签到等功能见[版本更新日志](docs/CHANGELOG.md)。
 
-402 项单元测试通过，发布 Lint 无错误。单台 Android 16 验证了覆盖安装、投票卡片显示、跳页后回到主帖，以及一次真实单选投票提交与回读。
+403 项单元测试通过，发布 Lint 无错误。单台 Android 16 验证了覆盖安装、楼中楼缩略图、多图切换以及查看后返回原讨论。
 
 ## 主要功能
 

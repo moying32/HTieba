@@ -6,6 +6,11 @@ import org.junit.Test
 import java.io.IOException
 
 class NativeProtocolTest {
+    @Test fun nestedReplyPagesRequestImageCapableClientVersion() {
+        assertEquals(mapOf("kz" to "123", "pid" to "456", "pn" to "2", "rn" to "30",
+            "_client_version" to "22.13.1.1"), NativeProtocol.floorReadingFields("123", "456", 2))
+    }
+
     @Test fun readingSortAlwaysTravelsToServerAlongsidePageAndAuthorFilter() {
         for ((sort, code) in listOf(ReplySort.Ascending to "0", ReplySort.Descending to "1", ReplySort.Hot to "2")) {
             val fields = NativeProtocol.readingFields("123", 4, true, sort)
