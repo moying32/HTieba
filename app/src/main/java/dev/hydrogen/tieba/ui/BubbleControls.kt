@@ -73,10 +73,10 @@ private fun Modifier.pixelSurface(fill: Color, shape: Shape, selected: Boolean =
     return clip(shape).background(fill.copy(alpha = opacity)).drawWithCache {
         val base = 2.dp.toPx()
         onDrawBehind {
-            drawRect(edge.copy(alpha = (if (selected) .48f else .23f) * opacity),
+            drawRect(edge.copy(alpha = (if (selected) .62f else .32f) * opacity),
                 Offset(0f, size.height - base), Size(size.width, base))
         }
-    }.border(1.dp, edge.copy(alpha = (if (selected) .78f else .40f) * opacity), shape)
+    }.border(1.dp, edge.copy(alpha = (if (selected) .84f else .48f) * opacity), shape)
 }
 
 /** Outer padding separates entries; the whole rounded surface is clickable. */

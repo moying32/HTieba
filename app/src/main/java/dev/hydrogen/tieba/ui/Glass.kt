@@ -143,7 +143,7 @@ fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid:
         }
         .then(when {
             rich -> Modifier.border(1.dp, rim, shape)
-            style == VisualStyle.Pixel -> Modifier.border(1.dp, scheme.outline.copy(alpha = .48f), shape)
+            style == VisualStyle.Pixel -> Modifier.border(1.dp, scheme.outline.copy(alpha = .75f), shape)
             style == VisualStyle.Minimal -> Modifier
             else -> Modifier.border(.75.dp, scheme.outlineVariant, shape)
         })) {
@@ -192,7 +192,7 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
     val rich = LocalRichEffects.current
     val style = LocalVisualStyle.current
     // Label tint feathers out over the same blurred scene as the surrounding bar.
-    val labelOpacity = navigationFadeOpacity(model.navigationFadeEnabled && rich, model.navigationFadeTransparency)
+    val labelOpacity = navigationFadeOpacity(model.navigationFadeEnabled && rich && style != VisualStyle.Pixel, model.navigationFadeTransparency)
     // The drawing and the gesture share one rendered position. Grabbing a spring
     // never replays its target, and releasing doesn't wait for a snap coroutine.
     var position by remember { mutableFloatStateOf(model.tab.ordinal.toFloat()) }
@@ -333,10 +333,19 @@ private fun NavigationEntry(destination: HomeTab, active: Boolean, modifier: Mod
         .heightIn(min = maxOf(if (compact) 0.dp else 60.dp, LocalTouchTarget.current)).padding(vertical = if (compact) 4.dp else 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val claudeAction = style == VisualStyle.Claude && destination == HomeTab.Compose
-        Box(if (claudeAction) Modifier.background(colors.primary, RoundedCornerShape(9.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp) else Modifier) {
-            ThemeTabIcon(destination, active, Modifier.size(if (style == VisualStyle.Pixel) 25.dp else 23.dp),
-                if (claudeAction) colors.onPrimary else tint)
+        val pixelAction = style == VisualStyle.Pixel && destination == HomeTab.Compose
+        val badge = when {
+            pixelAction -> Modifier.clip(shape).background(colors.tertiary).padding(horizontal = 5.dp)
+            claudeAction -> Modifier.background(colors.primary, RoundedCornerShape(9.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+            else -> Modifier
+        }
+        val iconTint = when {
+            pixelAction -> colors.onTertiary
+            claudeAction -> colors.onPrimary
+            else -> tint
+        }
+        Box(badge) {
+            ThemeTabIcon(destination, active, Modifier.size(if (style == VisualStyle.Pixel) 25.dp else 23.dp), iconTint)
         }
         Text(destination.title, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelMedium,
             color = if (active) colors.primary else colors.onSurfaceVariant)

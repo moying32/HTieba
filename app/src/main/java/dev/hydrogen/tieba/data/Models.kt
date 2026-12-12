@@ -101,7 +101,7 @@ enum class ThemeMode(val label: String) { System("跟随系统"), Light("浅色"
 enum class VisualStyle(val label: String, val description: String, val defaultAccent: String) {
     Claude("Claude 风", "暖纸底色 · 衬线标题", "C16849"),
     Liquid("玻璃", "可调透明度 · 折射与磨砂", "14676C"),
-    Pixel("像素", "点阵图标 · 平整色块", "5A4BA3"),
+    Pixel("像素", "卡通点阵图标 · 奶油与浅紫色块", "503374"),
     Minimal("极简", "中性底色 · 细线分隔", "41464B");
 
     val accentPreferenceKey get() = when (this) {

@@ -13,6 +13,17 @@ import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
 @Composable
 internal fun ThemeTabIcon(tab: HomeTab, selected: Boolean, modifier: Modifier, tint: Color) {
     val style = LocalVisualStyle.current
+    if (style == VisualStyle.Pixel) {
+        val name = when (tab) {
+            HomeTab.Feed -> if (selected) "home-on" else "home"
+            HomeTab.Browse -> if (selected) "explore-on" else "explore"
+            HomeTab.Compose -> "add"
+            HomeTab.Messages -> if (selected) "messages-on" else "messages"
+            HomeTab.Profile -> if (selected) "person-on" else "person"
+        }
+        CartoonPixelIcon(name, modifier, tint)
+        return
+    }
     val vector = when {
         style == VisualStyle.Claude -> when (tab) {
             HomeTab.Feed -> Icons.Rounded.Home

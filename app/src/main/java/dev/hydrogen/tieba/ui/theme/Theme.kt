@@ -132,7 +132,35 @@ internal fun customColorScheme(seed: Color, dark: Boolean, style: VisualStyle = 
     glassPalette: GlassPalette = GlassPalette.Mist): ColorScheme {
     val palette = if (style == VisualStyle.Liquid) glassPalette.colors(dark)
         else requireNotNull(if (dark) style.design.dark else style.design.light)
-    return paletteColorScheme(palette, seed, dark)
+    val base = paletteColorScheme(palette, seed, dark)
+    if (style != VisualStyle.Pixel) return base
+
+    val defaultSeed = Color(0xFF000000 or VisualStyle.Pixel.defaultAccent.toLong(16))
+    val standard = seed == defaultSeed
+    val selected = if (standard) {
+        if (dark) Color(0xFF503A69) else Color(0xFFE9DBFF)
+    } else lerp(base.surface, seed, if (dark) .28f else .17f)
+    val actionSeed = if (dark && standard) Color(0xFFE4CAFF) else seed
+    val action = readableTone(readableTone(readableTone(actionSeed, base.background, 5f), base.surface, 5f), selected)
+    val onAction = readableTone(Color.White, action)
+    val onSelected = readableTone(base.onSurface, selected)
+    val highlight = if (standard) {
+        if (dark) Color(0xFFFFC874) else Color(0xFFFFD477)
+    } else readableTone(seed, base.surface, 3f)
+    val error = if (dark) Color(0xFFFFB5CE) else Color(0xFFA73561)
+    return base.copy(
+        primary = action, onPrimary = onAction, primaryContainer = selected, onPrimaryContainer = onSelected,
+        secondary = action, onSecondary = onAction, secondaryContainer = selected, onSecondaryContainer = onSelected,
+        tertiary = highlight, onTertiary = readableTone(base.onSurface, highlight),
+        tertiaryContainer = selected, onTertiaryContainer = onSelected,
+        surfaceTint = action,
+        surfaceContainerHigh = if (dark) Color(0xFF352846) else Color(0xFFFAEEDC),
+        surfaceContainerHighest = if (dark) Color(0xFF3E3051) else Color(0xFFF3E5FA),
+        outline = if (standard) {
+            if (dark) Color(0xFFD2B4F2) else Color(0xFF60447D)
+        } else action,
+        error = error, onError = readableTone(Color.White, error),
+    )
 }
 
 @OptIn(ExperimentalTextApi::class)

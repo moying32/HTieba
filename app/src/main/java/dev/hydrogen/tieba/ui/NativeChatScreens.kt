@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -44,12 +45,30 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.hydrogen.tieba.data.*
+import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
+import dev.hydrogen.tieba.ui.theme.PixelStepShape
+import dev.hydrogen.tieba.ui.theme.readableTone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+
+@Composable
+private fun PixelNoticeLabel(kind: NoticeKind) {
+    val (glyph, fill) = when (kind) {
+        NoticeKind.Reply -> "reply" to Color(0xFFC7EDFA)
+        NoticeKind.At -> "at" to Color(0xFFE5D6FF)
+        NoticeKind.Like -> "heart-on" to Color(0xFFFFD8E4)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(21.dp).clip(PixelStepShape).background(fill), contentAlignment = Alignment.Center) {
+            CartoonPixelIcon(glyph, Modifier.size(18.dp), tint = readableTone(MaterialTheme.colorScheme.onSurface, fill))
+        }
+        Text(kind.label)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,7 +124,10 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     model.visibleNotices.forEach { category ->
-                        BubbleFilterChip(kind == category, { model.selectInboxKind(category) }, { Text(category.label) })
+                        BubbleFilterChip(kind == category, { model.selectInboxKind(category) }, {
+                            if (LocalVisualStyle.current == VisualStyle.Pixel) PixelNoticeLabel(category)
+                            else Text(category.label)
+                        })
                     }
                     if (model.account.loggedIn) BubbleIconButton(onClick = { model.loadInbox(kind, refresh = true) },
                         enabled = model.inboxPage(kind)?.loading != true) { ThemeIcon(Icons.Outlined.Refresh, "刷新通知") }

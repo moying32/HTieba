@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import dev.hydrogen.tieba.ui.theme.HydrogenTheme
+import dev.hydrogen.tieba.ui.theme.PixelStepShape
 import dev.hydrogen.tieba.ui.theme.SurfaceFinish
 import dev.hydrogen.tieba.ui.theme.currentDesign
 
@@ -402,7 +403,8 @@ private fun StylePicker(model: TiebaViewModel) {
                     HydrogenTheme(model.theme, if (selected) model.accentColor else style.defaultAccent, style,
                         glassPalette = model.glassPalette) {
                         val preview = MaterialTheme.colorScheme
-                        Surface(shape = MaterialTheme.shapes.small, color = preview.background,
+                        Surface(shape = if (style == VisualStyle.Pixel) PixelStepShape else MaterialTheme.shapes.small,
+                            color = preview.background,
                             border = BorderStroke(.75.dp, preview.outlineVariant), modifier = Modifier.size(48.dp)) {
                             Box(contentAlignment = Alignment.Center) {
                                 ThemeTabIcon(HomeTab.Feed, selected = true, Modifier.size(25.dp), preview.primary)
@@ -460,6 +462,9 @@ private fun AccentPicker(model: TiebaViewModel, onDismiss: () -> Unit) {
                     }
                 }
             }
+            if (model.customTheme == null && model.visualStyle == VisualStyle.Pixel) {
+                BubbleTextButton(onClick = { input = VisualStyle.Pixel.defaultAccent }) { Text("恢复像素默认色") }
+            }
             AppTextField(value = input, onValueChange = { input = it.take(7) }, label = { Text("色值，例如 #246BCE") }, singleLine = true,
                 isError = !valid, supportingText = { Text(if (valid) "自动适配浅色、深色与文字对比度" else "请输入六位 0–9 或 A–F，可带 #") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
@@ -470,7 +475,21 @@ private fun AccentPicker(model: TiebaViewModel, onDismiss: () -> Unit) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("主题预览", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
                         Text("讨论值得被好好看见。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary) {
+                        if (model.customTheme == null && model.visualStyle == VisualStyle.Pixel) {
+                            val colors = MaterialTheme.colorScheme
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(shape = PixelStepShape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                                    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        ThemeTabIcon(HomeTab.Feed, selected = true, Modifier.size(20.dp), colors.primary)
+                                        Text("选中")
+                                    }
+                                }
+                                Surface(shape = PixelStepShape, color = colors.tertiary, contentColor = colors.onTertiary) {
+                                    Text("发帖", modifier = Modifier.padding(8.dp))
+                                }
+                            }
+                        } else Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary) {
                             Text("你的主题色", color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(12.dp))
                         }
                     }

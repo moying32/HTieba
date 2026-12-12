@@ -4,15 +4,15 @@
 
 [在 B 站观看介绍视频](https://www.bilibili.com/video/BV1rjsV6KEex/) · [GitHub Releases](https://github.com/moying32/HTieba/releases) · [版本更新日志](docs/CHANGELOG.md)
 
-## 0.9.1-dev.6 开发预览版
+## 0.9.2 开发预览版
 
-版本码 **64**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.1-dev.6) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.1-dev.6/HTieBa-0.9.1-dev.6.apk)
+版本码 **66**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.2) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.2/HTieBa-0.9.2.apk)
 
-- 新增「备份与恢复」。可备份本机收藏、浏览历史与支持的设置；可凭独立口令备份草稿及主动选取的聊天文字。恢复前可预览。
-- 改善系统回收应用后的帖子阅读位置恢复；新增已下载图片列表，可筛选、刷新和交由系统打开。
-- 新增默认关闭的后台互动提醒，可查询回复、@我和点赞。登录失效或账号切换时清理原账号提醒、会话和恢复预览。
+- 重做「像素」主题：更新浅色与深色配色，加入 48 枚点阵图标，覆盖导航、帖子操作和消息分类。
+- 像素主题支持预设色和六位十六进制自定义色。可预览选中态、按钮和部分图标的颜色，应用后会保留设置。
+- 主题选择使用像素房屋缩略图；首页使用文字标题「氢贴吧」。
 
-395 项单元测试通过，发布 Lint 无错误。单台 Android 16 验证了覆盖安装、下载图片管理、草稿加密恢复及从系统分享打开帖子。真实互动通知送达与定位、双账号切换及含聊天的加密恢复仍待验。
+397 项单元测试通过，发布 Lint 无错误。单台 Android 16 已验证覆盖安装、浅深色和 150% 字号、消息分类、长帖阅读、回复编辑器及自定义色重启后保留。
 
 ## 主要功能
 

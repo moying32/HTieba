@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.luminance
 import dev.hydrogen.tieba.data.GlassPalette
 import dev.hydrogen.tieba.data.VisualStyle
 import dev.hydrogen.tieba.data.ThemePackCodec
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +34,37 @@ class ThemeContrastTest {
             }
         }
     }
+    @Test fun pixelTilesKeepActionsAndSelectedLabelsReadable() {
+        val seeds = listOf(0x503374, 0x5A4BA3, 0x000000, 0xFFFFFF, 0xC53565)
+        for (seed in seeds) for (dark in listOf(false, true)) {
+            val scheme = customColorScheme(Color(0xFF000000 or seed.toLong()), dark, VisualStyle.Pixel)
+            val pairs = listOf(
+                scheme.primary to scheme.primaryContainer,
+                scheme.onTertiary to scheme.tertiary,
+                scheme.onSurfaceVariant to scheme.surfaceContainerHigh,
+                scheme.primary to scheme.surfaceContainerHigh,
+                scheme.error to scheme.background,
+                scheme.onError to scheme.error,
+            )
+            for ((ink, background) in pairs) {
+                val a = ink.luminance()
+                val b = background.luminance()
+                val ratio = (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+                assertTrue("Pixel style seed=$seed dark=$dark contrast=$ratio", ratio >= 4.499f)
+            }
+        }
+    }
+
+    @Test fun pixelCustomizationChangesTileAndHighlightColors() {
+        for (dark in listOf(false, true)) {
+            val standard = customColorScheme(Color(0xFF503374), dark, VisualStyle.Pixel)
+            val custom = customColorScheme(Color(0xFF005C55), dark, VisualStyle.Pixel)
+            assertNotEquals(standard.primaryContainer, custom.primaryContainer)
+            assertNotEquals(standard.tertiary, custom.tertiary)
+            assertNotEquals(standard.outline, custom.outline)
+        }
+    }
+
     @Test fun importedPaletteKeepsSharedTextReadableOnBothSurfaces() {
         for(dark in listOf(false,true)) for(seed in listOf(0x000000,0xFFFFFF,0xFFFF00,0x346B91)) {
             val scheme=packColorScheme(ThemePackCodec.example,Color(0xFF000000 or seed.toLong()),dark)
