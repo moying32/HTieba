@@ -46,7 +46,8 @@ internal data class UpdateFeed(val release: AppRelease?, val newest: AppVersion?
 internal object ReleaseUpdates {
     const val REPOSITORY = "moying32/HTieba"
     const val API = "https://api.github.com/repos/$REPOSITORY/releases?per_page=30"
-    const val PAGE = "https://github.com/$REPOSITORY/releases"
+    const val REPOSITORY_URL = "https://github.com/$REPOSITORY"
+    const val PAGE = "$REPOSITORY_URL/releases"
     const val MAX_APK_BYTES = 200L * 1024 * 1024
     fun parse(json: String): UpdateFeed {
         val releases = JSONArray(json)

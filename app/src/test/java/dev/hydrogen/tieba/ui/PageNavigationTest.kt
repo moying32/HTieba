@@ -41,11 +41,11 @@ class PageNavigationTest {
     }
 
     @Test fun settingsReturnTargetsTheActualParent() {
-        listOf(null, "appearance", "size", "media", "interaction", "account", "about", "updates").forEach {
+        listOf(null, "appearance", "size", "media", "interaction", "account", "about", "updates", "support").forEach {
             assertNull(settingsParent(it))
         }
         mapOf("guide" to "themes", "themes" to "appearance", "fonts" to "size",
-            "filters" to "media", "about-updates" to "about").forEach { (child, parent) ->
+            "filters" to "media", "downloads" to "media").forEach { (child, parent) ->
             assertEquals(parent, settingsParent(child))
             assertEquals(-1, settingsDirection(child, settingsParent(child)))
         }

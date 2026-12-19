@@ -36,6 +36,71 @@ class PortableBackupTest {
         rejects { snapshot.additions(List(20) { pack.copy(id = "theme-$it") }) }
     }
 
+    private val layout = DiscoveryLayout(HomeTab.entries.reversed(), setOf(HomeTab.Messages, HomeTab.Compose),
+        DiscoveryOption.entries.associateWith { it != DiscoveryOption.Recommendation })
+
+    @Test fun prePixelBackupLeavesNewerLocalSettingsAlone() {
+        val historical = snapshot.copy(values = settings - "pixel_accent_color")
+        val restored = AppearanceCodec.read(AppearanceCodec.encode(historical).inputStream())
+        val local = layout.preferences() + ("pixel_accent_color" to "123ABC")
+        val merged = local + restored.preferenceChanges()
+        assertEquals(historical, restored)
+        local.forEach { (key, value) -> assertEquals(value, merged[key]) }
+        rejects { AppearanceCodec.encode(historical.copy(values = historical.values + ("visual_style" to "Pixel"))) }
+        rejects { AppearanceCodec.encode(historical.copy(values = historical.values - "liquid_accent_color")) }
+    }
+
+    @Test fun layoutAndColorsRestoreFromFileWithoutAccountPreferences() {
+        val file = kotlin.io.path.createTempFile(suffix = ".json").toFile()
+        try {
+            val data = snapshot.copy(layout = layout)
+            file.writeBytes(AppearanceCodec.encode(data))
+            val restored = file.inputStream().use(AppearanceCodec::read)
+            assertEquals(data, restored)
+            val changes = restored.preferenceChanges()
+            assertEquals("Profile,Messages,Compose,Browse,Feed", changes["navigation_order"])
+            assertEquals(setOf("Messages", "Compose"), changes["hidden_navigation"])
+            assertEquals(true, changes["wallpaper_colors"])
+            assertEquals(true, changes["colored_header"])
+            assertEquals(false, changes["show_feed_recommendation"])
+            assertEquals(true, changes["followed_forum_grid"])
+            assertFalse("pinned_followed_forums" in changes)
+            assertFalse("account_read_only" in changes)
+        } finally { file.delete() }
+    }
+
+    @Test fun layoutPreservesFullyHiddenNavigationAndChoosesAnEnabledFeed() {
+        for (hidden in listOf(emptySet(), HomeTab.entries.toSet())) {
+            val data = snapshot.copy(layout = layout.copy(hidden = hidden))
+            assertEquals(data, AppearanceCodec.read(AppearanceCodec.encode(data).inputStream()))
+        }
+        assertTrue(layout.selectFollowing(false))
+        val both = layout.copy(options = layout.options + (DiscoveryOption.Recommendation to true))
+        assertTrue(both.selectFollowing(true))
+        assertFalse(both.selectFollowing(false))
+        assertFalse(both.copy(options = both.options + (DiscoveryOption.Following to false)).selectFollowing(true))
+    }
+
+    @Test fun invalidLayoutCannotReachTheRestoreEdit() {
+        val json = AppearanceCodec.encode(snapshot.copy(layout = layout)).decodeToString()
+        fun invalid(change: (JSONObject) -> Unit) {
+            val root = JSONObject(json)
+            change(root)
+            rejects { AppearanceCodec.read(root.toString().byteInputStream()) }
+        }
+        invalid { it.put("version", 1) }
+        invalid { it.remove("layout") }
+        invalid { it.getJSONObject("settings").remove("pixel_accent_color") }
+        invalid { it.getJSONObject("layout").put("navigation_order", "Feed,Feed,Browse,Profile,Compose") }
+        invalid { it.getJSONObject("layout").put("navigation_order", "Feed,Profile") }
+        invalid { it.getJSONObject("layout").getJSONArray("hidden_navigation").put("Invalid") }
+        invalid { it.getJSONObject("layout").getJSONArray("hidden_navigation").put("Messages") }
+        invalid { it.getJSONObject("layout").put("show_feed_following", false) }
+        invalid { it.getJSONObject("layout").put("wallpaper_colors", "true") }
+        invalid { it.getJSONObject("layout").put("pinned_followed_forums", "1:private") }
+        invalid { it.getJSONObject("layout").remove("feed_floating_refresh") }
+    }
+
     @Test fun settingsRejectNonPortableKeysAndInvalidValues() {
         for ((key, value) in mapOf("installation_id" to "bad", "legacy_private_chat" to true, "theme" to "unknown",
             "text_scale" to .49f, "interface_scale" to 1.51f, "glass_transparency" to -1, "recommendation_lines" to 7,

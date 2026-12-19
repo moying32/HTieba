@@ -54,7 +54,7 @@ internal fun BackupSettings(model: TiebaViewModel, onBack: () -> Unit, onReading
             BubbleOutlinedButton(onClick = onReading, enabled = enabled) { Text("阅读备份") }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text("设置与主题", style = MaterialTheme.typography.titleMedium)
-            BackupHint("包含界面大小、内置字体、阅读偏好、动效和 ${model.customThemes.size} 个自制主题。外部字体文件需另行导入。")
+            BackupHint("包含外观、导航、动态页、内置字体、阅读偏好、动效和 ${model.customThemes.size} 个自制主题。外部字体文件需另行导入。")
             BubbleOutlinedButton(onClick = { launch { saveAppearance.launch("HTieBa-settings.json") } }, enabled = enabled) { Text("导出设置") }
             BubbleOutlinedButton(onClick = { launch { openAppearance.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }, enabled = enabled) { Text("恢复设置") }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -86,7 +86,8 @@ internal fun BackupSettings(model: TiebaViewModel, onBack: () -> Unit, onReading
                 when (plan) {
                     is RestorePlan.Appearance -> {
                         Text("${plan.data.styleName} · ${plan.data.themes.size} 个自制主题")
-                        Text("将替换当前显示、动效和阅读设置，保留其他本机主题。")
+                        Text(if (plan.data.layout == null) "将恢复显示、动效和阅读设置，保留本机导航和动态页设置。"
+                            else "将恢复显示、动效、阅读、导航和动态页设置，保留其他本机主题。")
                         if (conflict != null) Text(conflict, color = MaterialTheme.colorScheme.error)
                     }
                     is RestorePlan.Personal -> {

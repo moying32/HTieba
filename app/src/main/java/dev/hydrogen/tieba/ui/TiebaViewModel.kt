@@ -63,7 +63,7 @@ data class ReadingState(
     val restoredPostId: String = "", val restoreOffset: Int = 0,
     val sort: ReplySort = ReplySort.Ascending, val appendError: String? = null,
 )
-enum class HomeTab(val title: String) { Feed("刷帖"), Browse("逛吧"), Compose("发帖"), Messages("消息"), Profile("我的") }
+typealias HomeTab = dev.hydrogen.tieba.data.HomeTab
 
 data class GroupChatsState(val forum: String = "", val rooms: List<ChatRoom> = emptyList(), val room: ChatRoom? = null,
     val messages: List<ChatMessage> = emptyList(), val loading: Boolean = false, val loadingMore: Boolean = false,
@@ -108,7 +108,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     internal fun openSignTile() {
         if (account.loggedIn) openPanel(PanelKind.Forums) else pendingSignTile = true
     }
-    internal val discoveryPreferences = DiscoveryPreferences(application)
+    internal var discoveryPreferences by mutableStateOf(DiscoveryPreferences(application))
+        private set
     private val writePolicy = dev.hydrogen.tieba.data.AccountWritePolicy
     var accountReadOnly by mutableStateOf(writePolicy.readOnly)
         private set
@@ -1821,6 +1822,12 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun reloadAppearance(packs: List<ThemePack>) {
+        discoveryPreferences = DiscoveryPreferences(getApplication())
+        val follows = discoveryPreferences.layout.selectFollowing(followingSelected)
+        if (follows != followingSelected) {
+            followingSelected = follows
+            if (follows && account.loggedIn && following.page == 0 && !following.loading) loadFollowing(true)
+        }
         customThemes = packs
         customTheme = packs.firstOrNull { it.id == store.customThemeId }
         theme = store.theme

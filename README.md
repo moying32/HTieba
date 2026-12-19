@@ -4,14 +4,13 @@
 
 [在 B 站观看介绍视频](https://www.bilibili.com/video/BV1rjsV6KEex/) · [GitHub Releases](https://github.com/moying32/HTieba/releases) · [版本更新日志](docs/CHANGELOG.md)
 
-## 0.9.4-rc.4 预发行版
+## 1.0.0 正式版
 
-版本码 **74**，支持 Android 8.0 及以上。[发行说明](https://github.com/moying32/HTieba/releases/tag/v0.9.4-rc.4) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v0.9.4-rc.4/HTieBa-0.9.4-rc.4.apk)
+版本码 **76**，支持 Android 8.0 及以上。安装包沿用 0.9.4-rc.4 的签名证书。[发行说明](https://github.com/moying32/HTieba/releases/tag/v1.0.0) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v1.0.0/HTieBa-1.0.0.apk)
 
-- 修复展开楼中楼后部分回复的图片只显示为「[图片]」的问题。支持直接查看缩略图、打开大图并切换同一回复中的多张图片。
-- 吧内搜索、评论屏蔽、收藏表情和定时签到等功能见[版本更新日志](docs/CHANGELOG.md)。
-
-403 项单元测试通过，发布 Lint 无错误。单台 Android 16 验证了覆盖安装、楼中楼缩略图、多图切换以及查看后返回原讨论。
+- 兼容旧版外观备份。新备份可迁移底栏顺序、推荐和关注入口、关注吧布局及顶栏着色等设置。
+- 恢复后同步更新当前页面和可见入口。普通设置备份排除登录凭据、账号置顶吧和只读开关。
+- 设置新增「关于氢贴吧」和「赞赏作者」入口。
 
 ## 主要功能
 

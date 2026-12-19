@@ -59,7 +59,7 @@ class SettingsNavigationTest {
             listOf(null, "appearance", "themes", "guide"),
             listOf(null, "size", "fonts"),
             listOf(null, "media", "filters"), listOf(null, "media", "downloads"), listOf(null, "backups", "backup-reading"),
-            listOf(null, "interaction"), listOf(null, "account"), listOf(null, "about", "about-updates"),
+            listOf(null, "interaction"), listOf(null, "account"), listOf(null, "about"), listOf(null, "support"),
             listOf(null, "updates"),
         )
         paths.forEach { path -> path.zipWithNext().forEach { (parent, child) ->

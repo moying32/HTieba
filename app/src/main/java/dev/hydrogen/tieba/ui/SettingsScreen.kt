@@ -4,6 +4,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import dev.hydrogen.tieba.R
+import dev.hydrogen.tieba.data.ReleaseUpdates
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import dev.hydrogen.tieba.data.ThemeMode
@@ -76,7 +82,8 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
             else -> Column(Modifier.fillMaxSize()) {
                 val title = when (page) {
                     "appearance" -> "外观与主题"; "size" -> "字体与界面"; "media" -> "阅读与媒体"
-                    "interaction" -> "交互与动效"; "privacy" -> "社区与隐私"; "account" -> "账号"; "about" -> "关于氢贴吧"; "updates", "about-updates" -> "软件更新"; else -> "设置"
+                    "interaction" -> "交互与动效"; "privacy" -> "社区与隐私"; "account" -> "账号"; "about" -> "关于氢贴吧"
+                    "updates" -> "软件更新"; "support" -> "赞赏作者"; else -> "设置"
                 }
                 ScreenHeading(title, onBack = { if (page == null) model.settingsOpen = false else back() })
                 key(page) {
@@ -90,8 +97,9 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             SettingsEntry("社区与隐私", "本机内容过滤、百度云黑名单、互动通知入口") { openPage("privacy") }
                             SettingsEntry("备份与恢复", "阅读记录、设置与主题、加密草稿和聊天") { openPage("backups") }
                             SettingsEntry("账号", model.account.name.ifBlank { "登录百度账号" }) { openPage("account") }
-                            SettingsEntry("关于氢贴吧", "版本与内容来源") { openPage("about") }
+                            SettingsEntry("关于氢贴吧", "软件介绍与 GitHub 地址") { openPage("about") }
                             SettingsEntry("检查更新", "当前 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME} · 启动时自动检查") { openPage("updates") }
+                            SettingsEntry("赞赏作者", "通过支付宝或微信支持作者") { openPage("support") }
                         }
                         "appearance" -> {
                             val preferences = model.discoveryPreferences
@@ -200,14 +208,9 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                             }
                             model.account.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(20.dp)) }
                         }
-                        "updates", "about-updates" -> UpdateSettings(model.updates)
-                        "about" -> {
-                            Text("氢贴吧 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                            SettingsEntry("检查更新", "查看 GitHub 发布版本") { openPage("about-updates") }
-                            Text("个性化推荐、关注动态及社区内容均来自百度贴吧接口。本应用转接并呈现数据，保留服务端排序；不另建推荐算法。\n\n仅供非商业学习交流使用。",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
-                            Text("@Bilibili Moying32", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
-                        }
+                        "updates" -> UpdateSettings(model.updates)
+                        "about" -> AboutSettings()
+                        "support" -> AuthorSupport()
                     }
                 }
                 }
@@ -238,6 +241,42 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
         text = { Text("清除此设备中的百度登录状态，本地收藏和阅读设置会保留。") },
         confirmButton = { BubbleTextButton(onClick = { logout = false; model.logout() }) { Text("退出登录") } },
         dismissButton = { BubbleTextButton(onClick = { logout = false }) { Text("取消") } })
+}
+
+@Composable
+private fun AboutSettings() {
+    val uriHandler = LocalUriHandler.current
+    var openFailed by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("氢贴吧 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Text("氢贴吧是一款第三方 Android 贴吧客户端。你可以在推荐和关注之间切换，逛吧、看帖、发图文，在楼中楼里接着聊。",
+            style = MaterialTheme.typography.bodyLarge)
+        Text("应用采用原生界面，过滤广告，支持自定义主题、字体和阅读布局。",
+            style = MaterialTheme.typography.bodyLarge)
+        Text("氢贴吧并不是由专业的软件工程师所制作的，所以问题较多请见谅。氢贴吧并不希望成为你的最后一款第三方百度贴吧，但是希望能在你找到下一款更好的第三方贴吧之前为你带来最好的体验",
+            style = MaterialTheme.typography.bodyLarge)
+    }
+    SettingsEntry("GitHub 项目主页", ReleaseUpdates.REPOSITORY_URL) {
+        openFailed = runCatching { uriHandler.openUri(ReleaseUpdates.REPOSITORY_URL) }.isFailure
+    }
+    if (openFailed) {
+        Text("无法打开 GitHub，请检查浏览器后重试。", color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun AuthorSupport() {
+    Column(Modifier.fillMaxWidth().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("作者没零花钱了，希望你的支持（不支持也没事）",
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Image(painterResource(R.drawable.support_smile), contentDescription = "咧嘴笑的猫咪",
+            modifier = Modifier.widthIn(max = 160.dp).fillMaxWidth().aspectRatio(644f / 608f).clip(RoundedCornerShape(12.dp)))
+        Image(painterResource(R.drawable.support_codes), contentDescription = "赞赏作者，左侧为支付宝收款码，右侧为微信收款码",
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().aspectRatio(4f / 3f))
+    }
 }
 
 @Composable

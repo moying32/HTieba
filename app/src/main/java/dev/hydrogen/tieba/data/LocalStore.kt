@@ -335,18 +335,14 @@ class LocalStore(context: Context) {
                 put(style.accentPreferenceKey, preferences.getString(style.accentPreferenceKey, null) ?: default)
             }
         }
-        return AppearanceBackup(values, themes, customThemeId, themes.associate { it.id to customAccent(it) })
+        return AppearanceBackup(values, themes, customThemeId, themes.associate { it.id to customAccent(it) },
+            DiscoveryLayout.load(preferences))
     }
 
     internal fun restoreAppearance(data: AppearanceBackup, themes: ThemePackStore) = synchronized(themes) {
         val additions = data.additions(themes.all())
         val installed = mutableListOf<String>()
-        val changes = buildMap<String, Any?> {
-            put("navigation_fade_transparency", null)
-            putAll(data.values)
-            put("custom_theme", data.active)
-            data.accents.forEach { (id, value) -> put("theme_accent:$id", value) }
-        }
+        val changes = data.preferenceChanges()
         try {
             additions.forEach { themes.save(it); installed.add(it.id) }
             val after = themes.all()
@@ -384,6 +380,7 @@ class LocalStore(context: Context) {
                     is Float -> putFloat(key, value)
                     is Boolean -> putBoolean(key, value)
                     is Int -> putInt(key, value)
+                    is Set<*> -> putStringSet(key, value.map { it as String }.toSet())
                     else -> error("无法保存此设置")
                 }
             }

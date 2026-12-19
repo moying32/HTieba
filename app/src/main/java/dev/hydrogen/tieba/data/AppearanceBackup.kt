@@ -62,7 +62,16 @@ internal data class AppearanceBackup(
     val themes: List<ThemePack>,
     val active: String?,
     val accents: Map<String, String>,
+    val layout: DiscoveryLayout? = null,
 ) {
+    fun preferenceChanges(): Map<String, Any?> = buildMap {
+        put("navigation_fade_transparency", null)
+        putAll(this@AppearanceBackup.values)
+        put("custom_theme", active)
+        accents.forEach { (id, value) -> put("theme_accent:$id", value) }
+        layout?.let { putAll(it.preferences()) }
+    }
+
     val styleName: String get() = themes.firstOrNull { it.id == active }?.name
         ?: VisualStyle.valueOf(values.getValue("visual_style") as String).label
 
@@ -86,7 +95,8 @@ internal object AppearanceCodec {
         "text_scale", "interface_scale", "image_quality", "feed_image_quality", "recommendation_lines", "recommendation_media_percent")
 
     fun encode(data: AppearanceBackup): ByteArray {
-        val result = JSONObject().put("format", Format).put("version", 1).put("settings", JSONObject(data.values))
+        val result = JSONObject().put("format", Format).put("version", if (data.layout == null) 1 else 2)
+            .put("layout", data.layout?.json()).put("settings", JSONObject(data.values))
             .put("themes", JSONArray().apply { data.themes.forEach { put(ThemePackCodec.json(it)) } })
             .put("active", data.active).put("accents", JSONObject(data.accents))
             .toString().toByteArray()
@@ -96,11 +106,20 @@ internal object AppearanceCodec {
 
     fun read(input: InputStream): AppearanceBackup {
         val root = backupJson(input.backupBytes(Limit))
-        root.onlyKeys("format", "version", "settings", "themes", "active", "accents")
-        require(root.get("format") == Format && root.get("version") == 1)
+        root.onlyKeys("format", "version", "settings", "themes", "active", "accents", "layout")
+        require(root.get("format") == Format)
+        val layout = when (root.get("version")) {
+            1 -> { require(!root.has("layout")); null }
+            2 -> DiscoveryLayout.parse(root.getJSONObject("layout"))
+            else -> error("不支持的设置版本")
+        }
         val settings = root.getJSONObject("settings")
         val keys = settings.keys().asSequence().toSet()
-        require(keys.containsAll(required) && (keys - required).all { it in optional })
+        // v1 predates Pixel. Missing theme colors must not overwrite local customizations.
+        val missing = required - keys
+        require(missing.isEmpty() || (layout == null && missing == setOf(VisualStyle.Pixel.accentPreferenceKey) &&
+            settings.get("visual_style") != VisualStyle.Pixel.name))
+        require((keys - required).all { it in optional })
         val values = keys.associateWith { key ->
             val value = settings.get(key)
             when (key) {
@@ -127,6 +146,6 @@ internal object AppearanceCodec {
         require(accents.keys().asSequence().toSet() == ids)
         return AppearanceBackup(values, packs, active, ids.associateWith { id ->
             (accents.get(id) as String).also { require(color.matches(it)) }
-        })
+        }, layout)
     }
 }

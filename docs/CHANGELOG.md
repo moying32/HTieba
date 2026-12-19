@@ -1,10 +1,20 @@
 # 氢贴吧版本更新日志
 
-按照迭代顺序记录，从 0.1.0 到 0.9.4-rc.4。括号内是 Android 版本码，以 APK 元数据或当时的构建记录为准。日期采用北京时间。有独立验收记录的版本附原文链接。后续新增版本可沿用「改动、验证、来源」的写法。
+按照迭代顺序记录，从 0.1.0 到 1.0.0。括号内是 Android 版本码，以 APK 元数据或当时的构建记录为准。日期采用北京时间。有独立验收记录的版本附原文链接。后续新增版本可沿用「改动、验证、来源」的写法。
 
 [0.1–0.4](#0104-原生客户端起步) · [0.5](#05-阅读与交互) · [0.6](#06-输入图库与播放器) · [0.7](#07-聊天稳定性与应用更新) · [0.8](#08-发布流程个人内容与主题)
 
 GitHub 公开预览版有 [0.7.6](https://github.com/moying32/HTieba/releases/tag/v0.7.6)、[0.7.10](https://github.com/moying32/HTieba/releases/tag/v0.7.10)、[0.7.11-dev.3](https://github.com/moying32/HTieba/releases/tag/v0.7.11-dev.3)、[0.8.3](https://github.com/moying32/HTieba/releases/tag/v0.8.3)、[0.8.4](https://github.com/moying32/HTieba/releases/tag/v0.8.4) 和 [0.8.5](https://github.com/moying32/HTieba/releases/tag/v0.8.5)。其他条目来自本地开发、构建或验收记录。
+
+## 1.0.0 正式版
+
+### 1.0.0（76）
+
+- 兼容旧版外观备份。新备份可迁移底栏顺序、推荐和关注入口、关注吧布局及顶栏着色等设置。
+- 恢复后同步更新当前页面和可见入口。普通设置备份排除登录凭据、账号置顶吧和只读开关。
+- 设置新增「关于氢贴吧」和「赞赏作者」入口。
+
+[GitHub 正式版](https://github.com/moying32/HTieba/releases/tag/v1.0.0)
 
 ## 0.9.4 预发行版
 
