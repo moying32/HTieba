@@ -4,13 +4,13 @@
 
 [在 B 站观看介绍视频](https://www.bilibili.com/video/BV1rjsV6KEex/) · [GitHub Releases](https://github.com/moying32/HTieba/releases) · [版本更新日志](docs/CHANGELOG.md)
 
-## 1.1 正式版
+## 1.1.0 正式版
 
-版本码 **77**，支持 Android 8.0 及以上。安装包沿用 1.0.0 的签名证书。[发行说明](https://github.com/moying32/HTieba/releases/tag/v1.1) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v1.1/HTieBa-1.1.apk)
+版本码 **78**，支持 Android 8.0 及以上。安装包沿用 1.0.0 的签名证书。[发行说明](https://github.com/moying32/HTieba/releases/tag/v1.1.0) · [下载 APK](https://github.com/moying32/HTieba/releases/download/v1.1.0/HTieBa-1.1.0.apk)
 
 - 在「设置 → 交互与动效」中可将动效速度调至 0.1× 至 2×，默认 1×。开启减弱动效后，速度设置会保留到恢复动效时生效。
 - 调整底栏切换、返回手势和媒体预览的过渡动画。设置备份可保存动效速度。
-- 应用内更新支持识别 1.1 这样的两段式版本号。
+- 恢复三段式版本号。已安装 1.1 的用户请下载 APK 覆盖安装，无需卸载。
 
 ## 主要功能
 

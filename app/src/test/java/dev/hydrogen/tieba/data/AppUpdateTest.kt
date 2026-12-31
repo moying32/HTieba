@@ -17,13 +17,10 @@ class AppUpdateTest {
     private fun release(hash: String? = null, size: Long = 4) = AppRelease(version("0.7.9"), "v0.7.9", "新版", "", false,
         "HTieBa-0.7.9.apk", "https://github.com/moying32/HTieba/releases/download/v0.7.9/HTieBa-0.7.9.apk", size, hash)
 
-    @Test fun stableShortTagsUseZeroPatch() {
-        assertEquals(version("1.1.0"), version("1.1"))
-        assertTrue(version("v1.1") > version("1.0.0"))
-        assertTrue(version("1.1.1") > version("1.1"))
-        assertNull(AppVersion.parse("1.01"))
-        val feed = parse(raw("v1.1", listOf("other.apk", "HTieBa-1.1.apk")))
-        assertEquals("HTieBa-1.1.apk", feed.release?.assetName)
+    @Test fun threePartReleaseVersion() {
+        assertTrue(version("v1.1.0") > version("1.0.0"))
+        assertEquals("HTieBa-1.1.0.apk", parse(raw("v1.1.0")).release?.assetName)
+        assertNull(AppVersion.parse("1.1"))
     }
 
     @Test fun comparesNumbersInsteadOfStrings() { assertTrue(version("0.10.0") > version("0.9.99")); assertTrue(version("1.0.0") > version("0.99.99")) }

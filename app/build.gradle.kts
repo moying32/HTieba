@@ -17,8 +17,8 @@ android {
         applicationId = "dev.hydrogen.tieba"
         minSdk = 26
         targetSdk = 36
-        versionCode = 77
-        versionName = "1.1"
+        versionCode = 78
+        versionName = "1.1.0"
     }
 
     buildFeatures { compose = true; buildConfig = true }
