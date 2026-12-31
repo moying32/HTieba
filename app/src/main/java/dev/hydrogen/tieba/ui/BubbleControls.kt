@@ -10,6 +10,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -81,6 +83,22 @@ private fun Modifier.pixelSurface(fill: Color, shape: Shape, selected: Boolean =
 
 /** Outer padding separates entries; the whole rounded surface is clickable. */
 @Composable
+internal fun Modifier.pressableRow(
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val surface = pressMotion(source)
+    return if (onLongClick == null) {
+        surface.clickable(source, LocalIndication.current, enabled = enabled, onClick = onClick)
+    } else {
+        surface.combinedClickable(source, LocalIndication.current, enabled = enabled,
+            onLongClick = onLongClick, onClick = onClick)
+    }
+}
+
+@Composable
 internal fun Modifier.navigationBubble(): Modifier {
     val colors = MaterialTheme.colorScheme
     val style = LocalVisualStyle.current
@@ -90,8 +108,8 @@ internal fun Modifier.navigationBubble(): Modifier {
         onDrawBehind { drawLine(colors.outlineVariant, Offset(12.dp.toPx(), size.height - .5.dp.toPx()),
             Offset((size.width - 12.dp.toPx()).coerceAtLeast(12.dp.toPx()), size.height - .5.dp.toPx()), .75.dp.toPx()) }
     }
-    return inset.background(if (style == VisualStyle.Minimal) Color.Transparent else colors.surface,
-        RoundedCornerShape(currentDesign.field.dp))
+    if (style == VisualStyle.Minimal) return inset
+    return inset.clip(MaterialTheme.shapes.medium).background(colors.surface)
 }
 
 /** Draw a shallower capsule inside the existing target, without clipping text,
@@ -150,6 +168,7 @@ internal fun CompactBubbleButton(onClick: () -> Unit, modifier: Modifier = Modif
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         }) {
             Row((if (fill) Modifier.fillMaxWidth() else Modifier)
+                .pressFeedback(pressed, if (fill) .985f else .95f)
                 .bubbleBackground(shape, selected = selected || pressed || focused, enabled = enabled)
                 .heightIn(min = visualMinHeight).padding(contentPadding),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
@@ -161,9 +180,10 @@ internal fun CompactBubbleButton(onClick: () -> Unit, modifier: Modifier = Modif
 @Composable
 internal fun BubbleIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null, visualSize: Dp = 38.dp, content: @Composable () -> Unit) {
+    val source = interactionSource ?: remember { MutableInteractionSource() }
     IconButton(onClick, modifier.sizeIn(minWidth = LocalTouchTarget.current, minHeight = LocalTouchTarget.current),
-        enabled = enabled, interactionSource = interactionSource) {
-        Box(Modifier.size(visualSize).bubbleBackground(enabled = enabled), contentAlignment = Alignment.Center) { content() }
+        enabled = enabled, interactionSource = source) {
+        Box(Modifier.size(visualSize).pressMotion(source, .92f).bubbleBackground(enabled = enabled), contentAlignment = Alignment.Center) { content() }
     }
 }
 

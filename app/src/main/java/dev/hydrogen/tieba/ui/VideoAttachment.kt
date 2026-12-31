@@ -25,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -102,6 +104,7 @@ fun VideoPreview(model: TiebaViewModel) {
     val queue = model.videoQueue
     val pager = rememberPagerState(initialPage = model.videoIndex) { queue.size }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val timing = LocalMotionTiming.current
     val motion = LocalMotionEnabled.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -116,7 +119,7 @@ fun VideoPreview(model: TiebaViewModel) {
         val destination = pager.targetPage + delta
         if (destination !in queue.indices) return
         scope.launch {
-            if (motion) pager.animateScrollToPage(destination)
+            if (motion) pager.animateScrollToPage(destination, animationSpec = spring(stiffness = timing.stiffness(Spring.StiffnessMedium)))
             else pager.scrollToPage(destination)
         }
     }
@@ -428,11 +431,12 @@ private fun VideoPlaybackPage(
             ended && failure == null -> VideoCenterButton(true, landscape, Modifier.align(Alignment.Center), togglePlayback)
         }
 
+        val timing = LocalMotionTiming.current
         val motion = LocalMotionEnabled.current
         AnimatedVisibility(
             visible = showControls,
-            enter = fadeIn(if (motion) tween(150, easing = HydrogenMotion.EaseOut) else snap()),
-            exit = fadeOut(if (motion) tween(110, easing = HydrogenMotion.EaseOut) else snap()),
+            enter = fadeIn(if (motion) tween(timing.duration(150), easing = HydrogenMotion.EaseOut) else snap()),
+            exit = fadeOut(if (motion) tween(timing.duration(110), easing = HydrogenMotion.EaseOut) else snap()),
             modifier = Modifier.fillMaxSize().onFocusChanged { controlFocused = it.hasFocus }.focusGroup(),
         ) {
             Box(Modifier.fillMaxSize()) {

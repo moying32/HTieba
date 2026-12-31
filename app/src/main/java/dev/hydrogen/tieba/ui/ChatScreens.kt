@@ -18,7 +18,7 @@ import dev.hydrogen.tieba.data.Person
 
 @Composable
 internal fun ChatEntry(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().clickable(onClick = onClick)
+    Row(Modifier.fillMaxWidth().navigationBubble().pressableRow(onClick = onClick)
         .heightIn(min = 76.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ThemeIcon(icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -50,7 +50,7 @@ internal fun GroupDirectory(model: TiebaViewModel, modifier: Modifier, onBack: (
                 EmptyState("这个吧暂未返回群聊", "部分吧没有公开群，或当前账号无权访问。")
             }
             items(state.rooms, key = { it.id }) { room ->
-                Row(Modifier.fillMaxWidth().navigationBubble().clickable { model.openChatRoom(room) }.padding(14.dp),
+                Row(Modifier.fillMaxWidth().navigationBubble().pressableRow { model.openChatRoom(room) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PersonAvatar(Person(name = room.name, avatar = room.avatar))
                     Column(Modifier.weight(1f)) {

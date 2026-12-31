@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +76,7 @@ internal fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality, st
     var gestureNavigation by remember(gallery) { mutableStateOf(ImageGestureNavigation.Idle) }
     val flick = rememberFlickToDismissState(rotateOnDrag = false)
     val latestDismiss by rememberUpdatedState(onDismiss)
+    val timing = LocalMotionTiming.current
     val motion = LocalMotionEnabled.current
     LaunchedEffect(flick, motion) {
         snapshotFlow { flick.gestureState }.collect { state ->
@@ -86,7 +89,7 @@ internal fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality, st
         // interrupt an in-flight slide without snapping back to currentPage.
         val destination = (pager.targetPage + direction).coerceIn(0, pager.pageCount - 1)
         scope.launch {
-            if (motion) pager.animateScrollToPage(destination)
+            if (motion) pager.animateScrollToPage(destination, animationSpec = spring(stiffness = timing.stiffness(Spring.StiffnessMedium)))
             else pager.scrollToPage(destination)
         }
     }
@@ -225,10 +228,10 @@ internal fun ImageViewer(gallery: ImageGallery, defaultQuality: ImageQuality, st
                     }
                 }
                 AnimatedVisibility(visible = controlsVisible && !dragging, modifier = Modifier.align(Alignment.TopCenter),
-                    enter = fadeIn(tween(if (motion) HydrogenMotion.ImageControlsEnterDuration else 0, easing = LinearEasing)) +
-                        slideInVertically(tween(if (motion) HydrogenMotion.ImageControlsEnterDuration else 0, easing = HydrogenMotion.EaseOut)) { if (motion) -it / 12 else 0 },
-                    exit = fadeOut(tween(if (motion) HydrogenMotion.ImageControlsExitDuration else 0, easing = LinearEasing)) +
-                        slideOutVertically(tween(if (motion) HydrogenMotion.ImageControlsExitDuration else 0, easing = HydrogenMotion.EaseOut)) { if (motion) -it / 12 else 0 }) {
+                    enter = fadeIn(tween(if (motion) timing.duration(HydrogenMotion.ImageControlsEnterDuration) else 0, easing = LinearEasing)) +
+                        slideInVertically(tween(if (motion) timing.duration(HydrogenMotion.ImageControlsEnterDuration) else 0, easing = HydrogenMotion.EaseOut)) { if (motion) -it / 12 else 0 },
+                    exit = fadeOut(tween(if (motion) timing.duration(HydrogenMotion.ImageControlsExitDuration) else 0, easing = LinearEasing)) +
+                        slideOutVertically(tween(if (motion) timing.duration(HydrogenMotion.ImageControlsExitDuration) else 0, easing = HydrogenMotion.EaseOut)) { if (motion) -it / 12 else 0 }) {
                     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
                         GlassPanel(Modifier.fillMaxWidth(), backdrop = true, liquid = true) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -297,6 +300,7 @@ private fun MediaImage(
     onZoom: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val timing = LocalMotionTiming.current
     val url = IdentityParser.imageUrl(source.previewUrl(quality))
     var attempt by remember(url) { mutableIntStateOf(0) }
     key(url, attempt) {
@@ -319,7 +323,7 @@ private fun MediaImage(
                 model = request, contentDescription = "预览图片", modifier = Modifier.fillMaxSize(),
                 state = state, imageLoader = LocalAppImageLoader.current, onClick = { onTap() },
                 onDoubleClick = DoubleClickToZoomListener { current, point ->
-                    val animation = if (motion) tween<Float>(180, easing = CubicBezierEasing(.22f, .61f, .36f, 1f)) else SnapSpec()
+                    val animation = if (motion) tween<Float>(timing.duration(HydrogenMotion.ImageZoomDuration), easing = CubicBezierEasing(.22f, .61f, .36f, 1f)) else SnapSpec()
                     if ((current.zoomFraction ?: 0f) > .001f) current.resetZoom(animation)
                     else current.zoomBy(zoomFactor = 1.5f, centroid = point, animationSpec = animation)
                 },

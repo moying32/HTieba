@@ -67,10 +67,11 @@ fun HydrogenApp(model: TiebaViewModel) {
         // reduced motion has been enabled and then disabled in settings.
         val rich = model.richEffects
         val glassEnabled = rich && currentDesign.finish != SurfaceFinish.Solid
+        val timing by rememberUpdatedState(remember(model.motionSpeed) { MotionTiming(model.motionSpeed) })
         val motion by rememberUpdatedState(!model.reduceMotion && systemAnimations)
         val layer = rememberGraphicsLayer()
         val scene = remember(layer) { GlassScene(layer) }
-        CompositionLocalProvider(LocalRichEffects provides glassEnabled, LocalGlassScene provides scene, LocalMotionEnabled provides motion,
+        CompositionLocalProvider(LocalRichEffects provides glassEnabled, LocalGlassScene provides scene, LocalMotionEnabled provides motion, LocalMotionTiming provides timing,
             LocalGlassTransparency provides model.glassTransparency,
             LocalColoredHeader provides model.discoveryPreferences.coloredHeader,
             LocalAppImageLoader provides coil3.SingletonImageLoader.get(context),
@@ -133,8 +134,8 @@ fun HydrogenApp(model: TiebaViewModel) {
                         onLike = { model.like(summary) }, busy = model.accountReadOnly || model.pending != null, liking = model.pending == "like:${reading.id}:")
                 } else {
                     navigationTransition.AnimatedVisibility(visible = { it },
-                        enter = fadeIn(tween(if (motion) 140 else 0)) + slideInVertically(tween(if (motion) 220 else 0, easing = HydrogenMotion.EaseOut)) { it },
-                        exit = fadeOut(tween(if (motion) 120 else 0)) + slideOutVertically(tween(if (motion) 180 else 0, easing = HydrogenMotion.EaseOut)) { it }) {
+                        enter = fadeIn(tween(if (motion) timing.duration(140) else 0)) + slideInVertically(tween(if (motion) timing.duration(220) else 0, easing = HydrogenMotion.EaseOut)) { it },
+                        exit = fadeOut(tween(if (motion) timing.duration(120) else 0)) + slideOutVertically(tween(if (motion) timing.duration(180) else 0, easing = HydrogenMotion.EaseOut)) { it }) {
                         GlassNavigation(model, onFocusChanged = { navigationFocused = it })
                     }
                 }
@@ -188,24 +189,19 @@ fun HydrogenApp(model: TiebaViewModel) {
                             !targetState.navigation.isBack(initialState.route, targetState.route)
                         if (!motion) EnterTransition.None togetherWith ExitTransition.None
                         else if (targetState.navigation.isPredictiveBack(initialState.route, targetState.route)) {
-                            pageGestureExitTransition()
+                            pageGestureExitTransition(timing)
                         }
-                        else if(primary) {
-                            // Translation is driven on the page's graphics layer; this transition
-                            // owns fade and lifetime, not animated child placement.
-                            fadeIn(tween(HydrogenMotion.TabDuration, easing = HydrogenMotion.EaseOut)) togetherWith
-                                fadeOut(tween(HydrogenMotion.TabDuration, easing = HydrogenMotion.EaseOut))
-                        }
+                        else if (primary) tabFadeTransition(timing)
                         else {
-                            pageSlideTransition(pageDirection(initialState.route, targetState.route, targetState.navigation))
+                            pageSlideTransition(pageDirection(initialState.route, targetState.route, targetState.navigation), timing)
                         }.using(SizeTransform(clip=false,sizeAnimationSpec={ _,_ -> tween(0) }))
                     }) { snapshot ->
                         val moving = pageTransition.currentState.route != pageTransition.targetState.route || pageTransition.isRunning
                         val camera = moving && motion && !predictive && pageTransition.currentState.route.startsWith("tab:") &&
                             pageTransition.targetState.route.startsWith("tab:") &&
                             !target.navigation.isBack(pageTransition.currentState.route, target.route)
-                        val direction = if (camera) tabDirection(target.navigation.from, target.navigation.to) else 0
-                        pageContent(snapshot, cameraMaterial(direction, MaterialTheme.colorScheme.background))
+                        val direction = if (camera) tabDirection(target.navigation.from, target.navigation.to, model.discoveryPreferences.visibleTabs) else 0
+                        pageContent(snapshot, tabTravel(direction))
                     }
             }
             if (model.floor != null) { FloorSheet(model, onImage = { image = it }) }

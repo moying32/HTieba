@@ -131,6 +131,10 @@ class LocalStore(context: Context) {
             previousGlassAccent()?.let { editor.putString(VisualStyle.Liquid.accentPreferenceKey, it) }
             editor.apply()
         }
+    var motionSpeed: Float
+        get() = normalizedMotionSpeed(preferences.getFloat("motion_speed", 1f))
+        set(value) { preferences.edit().putFloat("motion_speed", normalizedMotionSpeed(value)).apply() }
+
     var reduceMotion: Boolean
         get() = preferences.getBoolean("reduce_motion", false)
         set(value) { preferences.edit().putBoolean("reduce_motion", value).apply() }
@@ -320,6 +324,7 @@ class LocalStore(context: Context) {
             put("large_text", largeText)
             put("rich_effects", richEffects)
             put("reduce_motion", reduceMotion)
+            put("motion_speed", motionSpeed)
             put("auto_hide_navigation", autoHideNavigation)
             put("show_decorative_badges", showDecorativeBadges)
             put("text_scale", textScale)

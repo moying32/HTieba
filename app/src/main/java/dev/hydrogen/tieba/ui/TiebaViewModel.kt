@@ -568,6 +568,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var accentColor by mutableStateOf(customTheme?.let(store::customAccent) ?: store.accentColor)
         private set
+    var motionSpeed by mutableStateOf(store.motionSpeed)
+        private set
     var reduceMotion by mutableStateOf(store.reduceMotion)
         private set
     var autoHideNavigation by mutableStateOf(store.autoHideNavigation)
@@ -1837,6 +1839,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         glassTransparency = store.glassTransparency
         navigationFadeEnabled = store.navigationFadeEnabled
         customNavigationFadeTransparency = store.navigationFadeTransparency
+        motionSpeed = store.motionSpeed
         reduceMotion = store.reduceMotion
         richEffects = store.richEffects
         largeText = store.largeText
@@ -2047,6 +2050,10 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         val hex = value.trim().removePrefix("#").uppercase()
         if (!Regex("[0-9A-F]{6}").matches(hex)) return
         accentColor = hex; store.accentColor = hex
+    }
+    fun changeMotionSpeed(value: Float) {
+        store.motionSpeed = value
+        motionSpeed = store.motionSpeed
     }
     fun changeReduceMotion(value: Boolean) { reduceMotion = value; store.reduceMotion = value }
     fun changeAutoHideNavigation(value: Boolean) { autoHideNavigation = value; store.autoHideNavigation = value }

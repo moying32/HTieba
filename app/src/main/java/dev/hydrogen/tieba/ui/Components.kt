@@ -135,7 +135,7 @@ fun ThreadCard(thread: ThreadItem, saved: Boolean, onOpen: () -> Unit, onSave: (
     val style = dev.hydrogen.tieba.ui.theme.LocalVisualStyle.current
     val editorial = style == dev.hydrogen.tieba.data.VisualStyle.Claude
     val pixel = style == dev.hydrogen.tieba.data.VisualStyle.Pixel
-    val shape = MaterialTheme.shapes.medium
+    val shape = if (style == dev.hydrogen.tieba.data.VisualStyle.Liquid) MaterialTheme.shapes.large else MaterialTheme.shapes.medium
     val context=androidx.compose.ui.platform.LocalContext.current
     val openVideo=LocalOpenVideo.current
     var menu by remember { mutableStateOf(false) }
@@ -150,7 +150,7 @@ fun ThreadCard(thread: ThreadItem, saved: Boolean, onOpen: () -> Unit, onSave: (
         },"分享帖子"))
     }
     Surface(onClick=onOpen,interactionSource=interaction,
-        modifier=Modifier.padding(horizontal=8.dp,vertical=4.dp).pressMotion(interaction).postGlassBackground(shape),
+        modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp).pressMotion(interaction).postGlassBackground(shape),
         shape=shape, color=androidx.compose.ui.graphics.Color.Transparent,
         contentColor=MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (editorial) 17.dp else 12.dp,

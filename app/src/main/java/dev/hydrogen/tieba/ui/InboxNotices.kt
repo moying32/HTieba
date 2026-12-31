@@ -50,7 +50,7 @@ internal fun InboxNotices(model: TiebaViewModel, kind: NoticeKind, bottomPadding
 
 @Composable
 private fun NoticeRow(model: TiebaViewModel, kind: NoticeKind, notice: Notice) {
-    Column(Modifier.fillMaxWidth().navigationBubble().clickable(enabled = notice.threadId.isNotBlank()) {
+    Column(Modifier.fillMaxWidth().navigationBubble().pressableRow(enabled = notice.threadId.isNotBlank()) {
         model.openThread(notice.threadId)
         if (notice.postId.isNotBlank()) model.jumpToPage(1, notice.postId, notice.isFloor)
     }.heightIn(min = LocalTouchTarget.current).padding(horizontal = 16.dp, vertical = 10.dp),

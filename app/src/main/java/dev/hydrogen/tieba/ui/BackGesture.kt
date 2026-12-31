@@ -57,6 +57,7 @@ internal fun rememberBackPreview(
     var settling by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val currentBack by rememberUpdatedState(onBack)
+    val timing by rememberUpdatedState(LocalMotionTiming.current)
     val currentMotion by rememberUpdatedState(motion)
     val currentRoute by rememberUpdatedState(routeKey)
     val currentEnabled by rememberUpdatedState(enabled)
@@ -76,12 +77,12 @@ internal fun rememberBackPreview(
             }
             if (currentEnabled && currentRoute == source) currentBack(gesture)
             settling = scope.launch {
-                if (gesture && currentMotion) progress.animateTo(1f, tween(HydrogenMotion.ExitDuration, easing = HydrogenMotion.EaseOut))
+                if (gesture && currentMotion) progress.animateTo(1f, tween(timing.duration(HydrogenMotion.ExitDuration), easing = HydrogenMotion.EaseOut))
                 progress.snapTo(0f)
             }
         } catch (cancelled: CancellationException) {
             settling = scope.launch {
-                if (currentMotion) progress.animateTo(0f, tween(140, easing = HydrogenMotion.EaseOut))
+                if (currentMotion) progress.animateTo(0f, tween(timing.duration(140), easing = HydrogenMotion.EaseOut))
                 else progress.snapTo(0f)
             }
             throw cancelled

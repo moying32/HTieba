@@ -51,6 +51,15 @@ class NavigationPhysicsTest {
         assertEquals(HomeTab.Browse, NavigationPhysics.destination(2f, -10f, HomeTab.Messages))
     }
 
+    @Test fun directionUsesTheConfiguredVisibleDestinations() {
+        val order = listOf(HomeTab.Profile, HomeTab.Compose, HomeTab.Feed)
+        assertEquals(1, tabDirection("tab:Profile", "tab:Feed", order))
+        assertEquals(-1, tabDirection("tab:Feed", "tab:Profile", order))
+        assertEquals(0, tabDirection("tab:Messages", "tab:Profile", order))
+        assertEquals(0, tabDirection("tab:Compose", "tab:Feed", order))
+        assertEquals(0, tabDirection("tab:Feed", "tab:Profile", emptyList()))
+    }
+
     @Test fun tabMotionOnlyHasADirectionBetweenDifferentRootTabs() {
         assertEquals(1, tabDirection("tab:Browse", "tab:Profile"))
         assertEquals(-1, tabDirection("tab:Profile", "tab:Messages"))

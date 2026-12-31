@@ -1,10 +1,18 @@
 # 氢贴吧版本更新日志
 
-按照迭代顺序记录，从 0.1.0 到 1.0.0。括号内是 Android 版本码，以 APK 元数据或当时的构建记录为准。日期采用北京时间。有独立验收记录的版本附原文链接。后续新增版本可沿用「改动、验证、来源」的写法。
+按照迭代顺序记录，从 0.1.0 到 1.1。括号内是 Android 版本码，以 APK 元数据或当时的构建记录为准。日期采用北京时间。有独立验收记录的版本附原文链接。后续新增版本可沿用「改动、验证、来源」的写法。
 
 [0.1–0.4](#0104-原生客户端起步) · [0.5](#05-阅读与交互) · [0.6](#06-输入图库与播放器) · [0.7](#07-聊天稳定性与应用更新) · [0.8](#08-发布流程个人内容与主题)
 
 GitHub 公开预览版有 [0.7.6](https://github.com/moying32/HTieba/releases/tag/v0.7.6)、[0.7.10](https://github.com/moying32/HTieba/releases/tag/v0.7.10)、[0.7.11-dev.3](https://github.com/moying32/HTieba/releases/tag/v0.7.11-dev.3)、[0.8.3](https://github.com/moying32/HTieba/releases/tag/v0.8.3)、[0.8.4](https://github.com/moying32/HTieba/releases/tag/v0.8.4) 和 [0.8.5](https://github.com/moying32/HTieba/releases/tag/v0.8.5)。其他条目来自本地开发、构建或验收记录。
+
+## 1.1 正式版（77）
+
+- 在「设置 → 交互与动效」中可将动效速度调至 0.1× 至 2×，默认 1×。开启减弱动效后，速度设置会保留到恢复动效时生效。
+- 调整底栏切换、返回手势和媒体预览的过渡动画。设置备份可保存动效速度。
+- 应用内更新支持识别 1.1 这样的两段式版本号。
+
+[下载与发行说明](https://github.com/moying32/HTieba/releases/tag/v1.1)
 
 ## 1.0.0 正式版
 

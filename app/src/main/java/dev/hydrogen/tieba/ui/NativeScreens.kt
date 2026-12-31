@@ -5,7 +5,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.heading
+import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
+import dev.hydrogen.tieba.ui.theme.PixelStepShape
+import dev.hydrogen.tieba.data.VisualStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -58,7 +67,8 @@ fun ScreenHeading(title: String, onBack: (() -> Unit)? = null, actions: @Composa
     Row(Modifier.fillMaxWidth().background(if (colored) colors.primaryContainer else Color.Transparent)
         .heightIn(min = 58.dp).padding(start = if (onBack == null) 20.dp else 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) BubbleIconButton(onClick = onBack) { ThemeIcon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(title, style = if (onBack == null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (colored) colors.onPrimaryContainer else androidx.compose.material3.LocalContentColor.current)
         actions()
     }
@@ -104,6 +114,38 @@ private fun rememberVisibleThreads(threads: List<ThreadItem>, filters: ContentFi
     }
 
 @Composable
+private fun FeedSelector(recommendation: Boolean, following: Boolean, selected: Boolean, onSelect: (Boolean) -> Unit) {
+    val both = recommendation && following
+    val colors = MaterialTheme.colorScheme
+    val shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelStepShape else CircleShape
+    val sign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val slide = animateFloatAsState(if (both && selected) 1f else 0f,
+        if (both && LocalMotionEnabled.current) spring(dampingRatio = .88f, stiffness = LocalMotionTiming.current.stiffness(630f)) else tween(0),
+        label = "信息流选中")
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 360.dp)
+        .fillMaxWidth(if (both) 1f else .5f).clip(shape).background(colors.surface).padding(4.dp)) {
+        // Measure the rail from the actual row, including wrapped labels at large font scales.
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(if (both) .5f else 1f)
+                .graphicsLayer { translationX = sign * size.width * slide.value }
+                .background(colors.primaryContainer, shape))
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            for (isFollowing in listOf(false, true)) {
+                if (!(if (isFollowing) following else recommendation)) continue
+                val active = selected == isFollowing
+                Box(Modifier.weight(1f).heightIn(min = LocalTouchTarget.current).clip(shape)
+                    .selectable(active, role = Role.Tab) { onSelect(isFollowing) }.padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(if (isFollowing) "关注" else "推荐", style = MaterialTheme.typography.titleMedium,
+                        color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, bottomPadding: PaddingValues, autoHideHeader: Boolean = true) {
     val preferences = model.discoveryPreferences
     val following = model.followingSelected
@@ -123,26 +165,14 @@ fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListStat
                 if (preferences.hotEntry) BubbleTextButton(onClick = onSearch) { Text("热榜") }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            listOf("推荐", "关注").forEachIndexed { index, label ->
-                if ((index == 0 && !preferences.recommendation) || (index == 1 && !preferences.following)) return@forEachIndexed
-                val active = following == (index == 1)
-                Column(Modifier.padding(horizontal = 3.dp, vertical = 3.dp).widthIn(min = 74.dp).heightIn(min = LocalTouchTarget.current)
-                    .bubbleBackground(selected = active).selectable(selected = active, role = Role.Tab) { model.selectFeed(index == 1) }
-                    .padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 13.dp))
-                    Box(Modifier.size(22.dp, 3.dp).clip(CircleShape).background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent))
-                }
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+        FeedSelector(preferences.recommendation, preferences.following, following) { model.selectFeed(it) }
         }
         val pane=FeedPane(following,feed,scroll)
+        val timing by rememberUpdatedState(LocalMotionTiming.current)
         val motion by rememberUpdatedState(LocalMotionEnabled.current)
         AnimatedContent(targetState=pane,contentKey={ it.following },transitionSpec={
             if(!motion) EnterTransition.None togetherWith ExitTransition.None
-            else fadeIn(tween(HydrogenMotion.TabDuration,easing=HydrogenMotion.EaseOut)) togetherWith fadeOut(tween(HydrogenMotion.ExitDuration))
+            else tabFadeTransition(timing, HydrogenMotion.ExitDuration)
         },label="推荐关注衔接") { pane ->
             val feed=pane.feed
             val scroll=pane.scroll
@@ -254,7 +284,7 @@ fun ForumScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState
 
 @Composable
 fun ForumRow(forum: ForumItem, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().navigationBubble().pressableRow(onClick = onOpen).padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         PersonAvatar(Person(name = forum.name, avatar = forum.avatar), Modifier.size(49.dp))
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text("${forum.name}吧", style = MaterialTheme.typography.titleMedium)
@@ -278,9 +308,11 @@ fun DiscoverScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListSt
         RefreshableList(state.loading, model::loadDiscovery, hasContent = state.hasContent) {
         LazyColumn(state = scroll, contentPadding = tabContentPadding(bottomPadding)) {
             item(key = "browse-intro") {
-                Surface(onClick = onSearch, shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Row(Modifier.padding(15.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(Modifier.pressableRow(onClick = onSearch).heightIn(min = LocalTouchTarget.current)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ThemeIcon(Icons.Outlined.Search, null, Modifier.size(21.dp)); Text("搜索感兴趣的吧 / 打开帖子", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -320,12 +352,13 @@ fun DiscoverScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListSt
 
 @Composable
 fun SectionLabel(label: String) {
-    Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp))
+    Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
 }
 
 @Composable
 fun MenuRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().clickable(onClick = onClick).heightIn(min = 62.dp).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().navigationBubble().pressableRow(onClick = onClick).heightIn(min = maxOf(LocalTouchTarget.current, 62.dp)).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         ThemeIcon(icon, null, Modifier.size(23.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -376,14 +409,13 @@ fun ProfileScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: Padd
                 }
                 if (!a.loggedIn) Button(onClick = model::login, enabled = !a.loading, modifier = Modifier.padding(top = 15.dp).heightIn(min = LocalTouchTarget.current)) { Text("百度账号登录") }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileShortcut(if (model.account.loggedIn) PostActionIcons.CloudSave else PostActionIcons.LocalSave, "收藏", Modifier.weight(1f)) { if (model.account.loggedIn) model.openPanel(PanelKind.Cloud) else model.collection = "收藏" }
                 ProfileShortcut(PostActionIcons.Heart, "点赞", Modifier.weight(1f)) { model.collection = "点赞" }
                 ProfileShortcut(Icons.Outlined.History, "浏览历史", Modifier.weight(1f)) { model.collection = "浏览历史" }
                 ProfileShortcut(PostActionIcons.Comment, "我的评论", Modifier.weight(1f)) { model.openPanel(PanelKind.Comments) }
             }
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileShortcut(Icons.Outlined.Article, "我的帖子", Modifier.weight(1f)) { model.openPanel(PanelKind.Threads) }
                 ProfileShortcut(Icons.Outlined.Edit, "编辑资料", Modifier.weight(1f)) { model.openPanel(PanelKind.EditProfile) }
                 ProfileShortcut(Icons.Outlined.Forum, "管理我的吧", Modifier.weight(1f)) { model.openPanel(PanelKind.Forums) }
@@ -399,9 +431,14 @@ fun ProfileScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: Padd
 
 @Composable
 private fun ProfileShortcut(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.padding(horizontal = 3.dp).bubbleBackground(RoundedCornerShape(26.dp)).clickable(onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 2.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ThemeIcon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp), maxLines = 2)
+    val shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelStepShape else MaterialTheme.shapes.medium
+    Column(modifier.fillMaxHeight().heightIn(min = maxOf(72.dp, LocalTouchTarget.current))
+        .clip(shape).background(MaterialTheme.colorScheme.surface).pressableRow(onClick = onClick)
+        .padding(horizontal = 4.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        ThemeIcon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

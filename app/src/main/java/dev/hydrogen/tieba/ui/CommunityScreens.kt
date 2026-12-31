@@ -50,7 +50,7 @@ private fun FollowedForumTile(forum: ForumItem, pinned: Boolean, onOpen: () -> U
 
 @Composable
 fun PersonRow(profile: UserProfile, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().navigationBubble().pressableRow(onClick = onOpen).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         PersonAvatar(profile.person, Modifier.size(48.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(profile.person.name, style = MaterialTheme.typography.titleSmall)

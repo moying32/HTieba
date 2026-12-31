@@ -50,6 +50,18 @@ class PortableBackupTest {
         rejects { AppearanceCodec.encode(historical.copy(values = historical.values - "liquid_accent_color")) }
     }
 
+    @Test fun motionSpeedIsOptionalAndContinuous() {
+        fun roundTrip(data: AppearanceBackup) = AppearanceCodec.read(AppearanceCodec.encode(data).inputStream())
+        assertFalse(roundTrip(snapshot).preferenceChanges().containsKey("motion_speed"))
+        for (speed in listOf(.1f, .73456f, 1f, 2f)) {
+            val data = snapshot.copy(values = settings + ("motion_speed" to speed), layout = layout)
+            assertEquals(speed, roundTrip(data).preferenceChanges()["motion_speed"])
+        }
+        for (bad in listOf(0f, .099f, 2.01f, "1.2")) {
+            rejects { roundTrip(snapshot.copy(values = settings + ("motion_speed" to bad))) }
+        }
+    }
+
     @Test fun layoutAndColorsRestoreFromFileWithoutAccountPreferences() {
         val file = kotlin.io.path.createTempFile(suffix = ".json").toFile()
         try {

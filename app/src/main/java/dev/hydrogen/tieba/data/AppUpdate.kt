@@ -28,9 +28,13 @@ internal data class AppVersion(val major: Long, val minor: Long, val patch: Long
         return pre.size.compareTo(other.pre.size)
     }
     companion object {
+        // Stable releases from 1.x may omit a zero patch; keep legacy 0.x tags strict.
+        private val shortTag = Regex("""[vV]?[1-9][0-9]*[.](0|[1-9][0-9]*)""")
         fun parse(value: String): AppVersion? {
+            val tag = value.trim()
+            val normalized = if (shortTag.matches(tag)) "$tag.0" else tag
             val match = Regex("^[vV]?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$")
-                .matchEntire(value.trim()) ?: return null
+                .matchEntire(normalized) ?: return null
             val pre = match.groupValues[4].takeIf(String::isNotBlank)?.split('.') ?: emptyList()
             if (pre.any { it.all(Char::isDigit) && it.length > 1 && it.startsWith('0') }) return null
             return AppVersion(match.groupValues[1].toLongOrNull() ?: return null,
@@ -63,7 +67,12 @@ internal object ReleaseUpdates {
             val apks = (0 until assets.length()).mapNotNull(assets::optJSONObject).filter {
                 it.optString("name").endsWith(".apk", ignoreCase = true) && it.optString("state", "uploaded") == "uploaded"
             }
-            val named = apks.filter { it.optString("name").equals("HTieBa-${version.key}.apk", ignoreCase = true) }
+            val label = tag.trim().removePrefix("v").removePrefix("V")
+            val named = apks.filter {
+                val name = it.optString("name")
+                name.equals("HTieBa-${version.key}.apk", ignoreCase = true) ||
+                    (version.key == "$label.0" && name.equals("HTieBa-$label.apk", ignoreCase = true))
+            }
             val universal = apks.filter { it.optString("name").contains("universal", ignoreCase = true) }
             val asset = (named.takeIf { it.size == 1 } ?: universal.takeIf { it.size == 1 } ?: apks.takeIf { it.size == 1 })?.single() ?: continue
             val size = asset.optLong("size")

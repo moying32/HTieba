@@ -122,7 +122,7 @@ internal fun GroupDetailsSheet(model: TiebaViewModel, c: Conversation, onDismiss
 
 @Composable
 private fun GroupPersonRow(person: Person, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().clickable(enabled = enabled,onClick = onClick).heightIn(min = LocalTouchTarget.current).padding(horizontal = 12.dp,vertical = 6.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().navigationBubble().pressableRow(enabled = enabled,onClick = onClick).heightIn(min = LocalTouchTarget.current).padding(horizontal = 12.dp,vertical = 6.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PersonAvatar(person)
         Column(Modifier.weight(1f)) {
             Text(person.name,style = MaterialTheme.typography.bodyMedium,maxLines = 1,overflow = TextOverflow.Ellipsis)

@@ -28,7 +28,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -75,13 +74,6 @@ fun glassBackground(): Brush = Brush.linearGradient(listOf(
     MaterialTheme.colorScheme.background,
     MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .45f),
 ))
-
-fun Modifier.pressMotion(source: MutableInteractionSource): Modifier = composed {
-    val pressed by source.collectIsPressedAsState()
-    val rich = LocalMotionEnabled.current
-    val scale by animateFloatAsState(if (pressed && rich) .975f else 1f, tween(if (rich) 120 else 0), label = "按压")
-    graphicsLayer { scaleX = scale; scaleY = scale }
-}
 
 @Composable
 fun GlassPanel(modifier: Modifier = Modifier, backdrop: Boolean = false, liquid: Boolean = false,
@@ -191,6 +183,7 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
     if (entries.isEmpty()) return
     val activeIndex = entries.indexOf(model.tab).coerceAtLeast(0)
     val regularOrder = entries == HomeTab.entries
+    val timing = LocalMotionTiming.current
     val motion = LocalMotionEnabled.current
     val design = currentDesign
     val rich = LocalRichEffects.current
@@ -204,15 +197,15 @@ fun GlassNavigation(model: TiebaViewModel, onFocusChanged: (Boolean) -> Unit = {
     var releaseVelocity by remember { mutableFloatStateOf(0f) }
     var settle by remember { mutableIntStateOf(0) }
     val stretch = animateFloatAsState(if (motion && dragging && design.finish == SurfaceFinish.Liquid) .065f else 0f,
-        tween(if (motion) 120 else 0, easing = HydrogenMotion.EaseOut), label = "导航透镜形变")
-    LaunchedEffect(activeIndex, dragging, settle, motion) {
+        tween(if (motion) timing.duration(120) else 0, easing = HydrogenMotion.EaseOut), label = "导航透镜形变")
+    LaunchedEffect(activeIndex, dragging, settle, motion, timing) {
         if (!dragging) {
             val target = activeIndex.toFloat()
-            val velocity = releaseVelocity
+            val velocity = releaseVelocity * timing.speed
             releaseVelocity = 0f
             if (!motion) position = target
             else if (position != target || velocity != 0f) animate(position, target, velocity,
-                spring(dampingRatio = if (velocity == 0f) 1f else .88f, stiffness = 650f)) { value, _ ->
+                spring(dampingRatio = if (velocity == 0f) 1f else .88f, stiffness = timing.stiffness(650f))) { value, _ ->
                 if (!dragging) position = value
             }
         }
@@ -351,7 +344,15 @@ private fun NavigationEntry(destination: HomeTab, active: Boolean, modifier: Mod
             claudeAction -> colors.onPrimary
             else -> tint
         }
-        Box(badge) {
+        val lift = animateFloatAsState(if (active) 1f else 0f,
+            if (LocalMotionEnabled.current) spring(dampingRatio = .8f, stiffness = LocalMotionTiming.current.stiffness(620f)) else tween(0),
+            label = "导航选中")
+        Box(Modifier.pressFeedback(pressed, .9f).graphicsLayer {
+            val progress = lift.value
+            translationY = -1.dp.toPx() * progress
+            scaleX = 1f + .075f * progress
+            scaleY = scaleX
+        }.then(badge)) {
             ThemeTabIcon(destination, active, Modifier.size(if (style == VisualStyle.Pixel) 25.dp else 23.dp), iconTint)
         }
         Text(destination.title, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelMedium,

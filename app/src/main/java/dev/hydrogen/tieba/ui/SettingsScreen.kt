@@ -17,7 +17,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
+import dev.hydrogen.tieba.ui.theme.PixelPanelShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,6 +73,8 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
         predictiveReturn = if (gesture) appearancePage to parent else null
         appearancePage = parent
     }
+    val settingsScroll = rememberScrollState()
+    val timing by rememberUpdatedState(LocalMotionTiming.current)
     val motion = LocalMotionEnabled.current
     val backPreview = rememberBackPreview(appearancePage != null && model.settingsOpen, motion, appearancePage) { back(it) }
     val pageContent: @Composable (String?) -> Unit = { page ->
@@ -87,19 +95,25 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                 }
                 ScreenHeading(title, onBack = { if (page == null) model.settingsOpen = false else back() })
                 key(page) {
-                Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 28.dp)) {
+                Column(Modifier.verticalScroll(if (page == null) settingsScroll else rememberScrollState()).navigationBarsPadding().padding(bottom = 28.dp)) {
                     when (page) {
                         null -> {
-                            SettingsEntry("外观与主题", "视觉主题、玻璃透明度、推荐页布局") { openPage("appearance") }
-                            SettingsEntry("字体与界面", "字体、字号与界面 50–150%") { openPage("size") }
-                            SettingsEntry("阅读与媒体", "图片精度、徽章、内容过滤与缓存") { openPage("media") }
-                            SettingsEntry("交互与动效", "玻璃效果、减弱动效、导航") { openPage("interaction") }
-                            SettingsEntry("社区与隐私", "本机内容过滤、百度云黑名单、互动通知入口") { openPage("privacy") }
-                            SettingsEntry("备份与恢复", "阅读记录、设置与主题、加密草稿和聊天") { openPage("backups") }
-                            SettingsEntry("账号", model.account.name.ifBlank { "登录百度账号" }) { openPage("account") }
-                            SettingsEntry("关于氢贴吧", "软件介绍与 GitHub 地址") { openPage("about") }
-                            SettingsEntry("检查更新", "当前 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME} · 启动时自动检查") { openPage("updates") }
-                            SettingsEntry("赞赏作者", "通过支付宝或微信支持作者") { openPage("support") }
+                            SettingsGroup("界面与阅读") {
+                                SettingsEntry("外观与主题", "视觉主题、玻璃透明度、推荐页布局", Icons.Outlined.Palette) { openPage("appearance") }
+                                SettingsEntry("字体与界面", "字体、字号与界面 50–150%", Icons.Outlined.FormatSize) { openPage("size") }
+                                SettingsEntry("阅读与媒体", "图片精度、徽章、内容过滤与缓存", Icons.Outlined.Article) { openPage("media") }
+                                SettingsEntry("交互与动效", "玻璃效果、减弱动效、导航", Icons.Outlined.Tune) { openPage("interaction") }
+                            }
+                            SettingsGroup("账号与数据") {
+                                SettingsEntry("社区与隐私", "本机内容过滤、百度云黑名单、互动通知入口", Icons.Outlined.Shield) { openPage("privacy") }
+                                SettingsEntry("备份与恢复", "阅读记录、设置与主题、加密草稿和聊天", Icons.Outlined.Backup) { openPage("backups") }
+                                SettingsEntry("账号", model.account.name.ifBlank { "登录百度账号" }, Icons.Outlined.PersonOutline) { openPage("account") }
+                            }
+                            SettingsGroup("关于与支持") {
+                                SettingsEntry("关于氢贴吧", "软件介绍与 GitHub 地址", Icons.Outlined.Info) { openPage("about") }
+                                SettingsEntry("检查更新", "当前 ${dev.hydrogen.tieba.BuildConfig.VERSION_NAME} · 启动时自动检查", Icons.Outlined.SystemUpdate) { openPage("updates") }
+                                SettingsEntry("赞赏作者", "通过支付宝或微信支持作者", Icons.Outlined.FavoriteBorder) { openPage("support") }
+                            }
                         }
                         "appearance" -> {
                             val preferences = model.discoveryPreferences
@@ -135,7 +149,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                                     BubbleFilterChip(selected = model.theme == mode, onClick = { model.setThemeMode(mode) }, label = { Text(mode.label) }, modifier = Modifier.heightIn(min = LocalTouchTarget.current))
                                 }
                             }
-                            Row(Modifier.fillMaxWidth().navigationBubble().clickable { colorPicker = true }.heightIn(min = LocalTouchTarget.current).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().navigationBubble().pressableRow { colorPicker = true }.heightIn(min = LocalTouchTarget.current).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("自定义主题色", style = MaterialTheme.typography.bodyLarge)
                                     Text("#${model.accentColor} · 点按更换", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -196,6 +210,7 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
                         "interaction" -> {
                             PreferenceSwitch("显示玻璃效果", "在玻璃主题中启用背景采样", model.richEffects, model::changeRichEffects)
                             PreferenceSwitch("减弱动效", "减少页面位移和按压缩放", model.reduceMotion, model::changeReduceMotion)
+                            MotionSpeedPreference(model)
                             DiscoveryPreferenceRows(model)
                             PreferenceSwitch("自动收起导航", "向下刷帖时隐藏，向上滚动时恢复", model.autoHideNavigation, model::changeAutoHideNavigation)
                         }
@@ -225,14 +240,9 @@ fun SettingsScreen(model: TiebaViewModel, modifier: Modifier) {
         if (!motion) Box(modifier) { pageContent(appearancePage) }
         else pageTransition.AnimatedContent(modifier = modifier, transitionSpec = {
             if ((initialState to targetState) == predictiveReturn) {
-                return@AnimatedContent (fadeIn(tween(HydrogenMotion.ExitDuration)) togetherWith
-                    fadeOut(tween(HydrogenMotion.ExitDuration))).apply { targetContentZIndex = -1f }
+                return@AnimatedContent pageGestureExitTransition(timing)
             }
-            val direction = settingsDirection(initialState, targetState)
-            ((fadeIn(tween(HydrogenMotion.PageDuration, easing = HydrogenMotion.EaseOut)) +
-                slideInHorizontally(tween(HydrogenMotion.PageDuration, easing = HydrogenMotion.EaseOut)) { direction * (it / 20) }) togetherWith
-                (fadeOut(tween(HydrogenMotion.ExitDuration)) +
-                    slideOutHorizontally(tween(HydrogenMotion.ExitDuration, easing = HydrogenMotion.EaseOut)) { -direction * (it / 24) }))
+            pageSlideTransition(settingsDirection(initialState, targetState), timing)
                 .using(SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> tween(0) }))
         }) { page -> Box(Modifier.fillMaxSize().then(backPreview.layer(page)).themeCanvas()) { pageContent(page) } }
     }
@@ -280,14 +290,57 @@ private fun AuthorSupport() {
 }
 
 @Composable
-private fun SettingsEntry(title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().navigationBubble().clickable(onClick = onClick)
-        .heightIn(min = LocalTouchTarget.current).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SettingsGroup(label: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelPanelShape else MaterialTheme.shapes.large
+    Text(label, Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelLarge, color = colors.primary)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(shape).background(colors.surface),
+        content = content)
+}
+
+@Composable
+private fun SettingsEntry(title: String, subtitle: String, icon: ImageVector? = null, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val outer = if (icon == null) Modifier.navigationBubble() else Modifier
+    Row(Modifier.fillMaxWidth().then(outer)
+        .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current,
+            role = Role.Button, onClick = onClick)
+        .heightIn(min = LocalTouchTarget.current).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (icon != null) {
+            val shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelStepShape else CircleShape
+            Box(Modifier.size(36.dp).pressMotion(source, .9f).background(colors.primaryContainer, shape),
+                contentAlignment = Alignment.Center) {
+                ThemeIcon(icon, null, Modifier.size(20.dp), colors.onPrimaryContainer)
+            }
         }
-        Text("›", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        ThemeIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MotionSpeedPreference(model: TiebaViewModel) {
+    var speed by remember(model.motionSpeed) { mutableFloatStateOf(model.motionSpeed) }
+    val display = String.format(java.util.Locale.ROOT, "%.2f×", speed)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("动效速度 · $display", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            BubbleTextButton(
+                onClick = { speed = 1f; model.changeMotionSpeed(1f) },
+                enabled = speed != 1f, modifier = Modifier.heightIn(min = LocalTouchTarget.current)
+            ) { Text("恢复默认") }
+        }
+        GlassSlider(value = speed, onValueChange = { speed = it },
+            valueRange = dev.hydrogen.tieba.data.MotionSpeedRange, steps = 0, label = "动效速度",
+            onValueChangeFinished = { model.changeMotionSpeed(speed) })
+        Text(if (LocalMotionEnabled.current) "0.1× 至 2×，默认 1×" else "已减弱动效，恢复动效后使用此速度",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -92,6 +92,7 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
         }
     }
     val conversations = showConversations || kind == null
+    val timing by rememberUpdatedState(LocalMotionTiming.current)
     val motion by rememberUpdatedState(LocalMotionEnabled.current)
     val canReturnToNotices = showConversations && kind != null && model.pageRoute == "tab:Messages"
     var gestureReturn by remember { mutableStateOf(false) }
@@ -106,8 +107,8 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
     AnimatedContent(targetState = conversations, modifier = modifier, label = "消息与会话", transitionSpec = {
         when {
             !motion -> EnterTransition.None togetherWith ExitTransition.None
-            !targetState && gestureReturn -> pageGestureExitTransition()
-            else -> pageSlideTransition(if (targetState) 1 else -1)
+            !targetState && gestureReturn -> pageGestureExitTransition(timing)
+            else -> pageSlideTransition(if (targetState) 1 else -1, timing)
         }.using(null)
     }) { showChats ->
         Column(Modifier.fillMaxSize().then(backPreview.layer(showChats)).themeCanvas()) {
@@ -154,7 +155,7 @@ internal fun NativeInbox(model: TiebaViewModel, modifier: Modifier, bottomPaddin
             LazyColumn(Modifier.heightIn(max = 420.dp),contentPadding = PaddingValues(vertical = 12.dp)) {
                 if(chat.directoryLoading) item { LoadingRow("正在读取吧群") }
                 chat.directoryError?.let { item { ChatError(it,chat::findRooms) } }
-                items(chat.rooms,key = { it.id }) { room -> Row(Modifier.fillMaxWidth().navigationBubble().clickable { chat.directoryVisible = false; chat.cancelDirectory(); chat.openGroup(room) }.padding(horizontal = 12.dp,vertical = 8.dp),verticalAlignment = Alignment.CenterVertically) {
+                items(chat.rooms,key = { it.id }) { room -> Row(Modifier.fillMaxWidth().navigationBubble().pressableRow { chat.directoryVisible = false; chat.cancelDirectory(); chat.openGroup(room) }.padding(horizontal = 12.dp,vertical = 8.dp),verticalAlignment = Alignment.CenterVertically) {
                     PersonAvatar(Person(room.id,room.name,room.avatar)); Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) { Text(room.name,style = MaterialTheme.typography.titleSmall); Text("${room.forum}吧${room.members?.let { " · $it 位成员" }.orEmpty()}",style = MaterialTheme.typography.bodySmall) }
                 } }
@@ -239,7 +240,7 @@ private fun ConversationList(
         items(visible,key = { it.key }) { c ->
             var menu by remember { mutableStateOf(false) }
             Column {
-                Row(Modifier.fillMaxWidth().navigationBubble().combinedClickable(onClick = { chat.select(c) },onLongClick = { menu = true })
+                Row(Modifier.fillMaxWidth().navigationBubble().pressableRow(onClick = { chat.select(c) },onLongClick = { menu = true })
                     .heightIn(min = LocalTouchTarget.current).padding(horizontal = 12.dp,vertical = 8.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PersonAvatar(c.person,Modifier.size(42.dp))
                     Column(Modifier.weight(1f)) {
@@ -431,10 +432,11 @@ private fun MessageRow(message: ChatMessage, own: Boolean, query: String, saved:
     canModerate: Boolean,onModerate: () -> Unit,onLink: () -> Unit) {
     val clipboard = LocalClipboard.current; var menu by remember { mutableStateOf(false) }; var drag by remember { mutableFloatStateOf(0f) }
     var animation by remember { mutableStateOf<Job?>(null) }; val scope = rememberCoroutineScope(); val motion = LocalMotionEnabled.current
+    val timing by rememberUpdatedState(LocalMotionTiming.current)
     val limit = with(LocalDensity.current) { 64.dp.toPx() }; val threshold = limit * .7f
     val tracker = remember { VelocityTracker() }; var travel by remember { mutableFloatStateOf(0f) }
     fun release(reply: Boolean, velocity: Float = 0f) { if(reply && !message.revoked) onReply(); animation = scope.launch {
-        if(motion) animate(drag,0f,initialVelocity = velocity.coerceIn(-limit*8,limit*8),animationSpec = spring(dampingRatio = 1f,stiffness = 650f)) { value,_ -> drag = value }
+        if(motion) animate(drag,0f,initialVelocity = velocity.coerceIn(-limit*8,limit*8) * timing.speed,animationSpec = spring(dampingRatio = 1f,stiffness = timing.stiffness(650f))) { value,_ -> drag = value }
         else drag = 0f
     } }
     Row(Modifier.fillMaxWidth().graphicsLayer { translationX = drag }.pointerInput(message.id,motion) {

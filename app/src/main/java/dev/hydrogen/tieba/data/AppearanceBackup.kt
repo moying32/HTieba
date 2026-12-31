@@ -57,6 +57,10 @@ internal fun JSONObject.rows(key: String, max: Int): List<JSONObject> {
     return List(array.length()) { array.getJSONObject(it) }
 }
 
+internal val MotionSpeedRange = .1f..2f
+internal fun normalizedMotionSpeed(value: Float) =
+    if (value.isFinite()) value.coerceIn(MotionSpeedRange) else 1f
+
 internal data class AppearanceBackup(
     val values: Map<String, Any>,
     val themes: List<ThemePack>,
@@ -90,7 +94,7 @@ internal object AppearanceCodec {
         "auto_hide_navigation", "show_decorative_badges")
     private val colors = VisualStyle.entries.map { it.accentPreferenceKey }
     private val color = Regex("[0-9a-fA-F]{6}")
-    private val optional = setOf("navigation_fade_transparency", "app_font_chinese", "app_font_latin")
+    private val optional = setOf("motion_speed", "navigation_fade_transparency", "app_font_chinese", "app_font_latin")
     private val required = flags + colors + setOf("theme", "visual_style", "glass_palette", "glass_transparency",
         "text_scale", "interface_scale", "image_quality", "feed_image_quality", "recommendation_lines", "recommendation_media_percent")
 
@@ -132,6 +136,7 @@ internal object AppearanceCodec {
                 "app_font_chinese", "app_font_latin" -> AppFont.valueOf(value as String).name
                 "recommendation_lines" -> (value as Int).also { require(it in 2..6) }
                 "recommendation_media_percent" -> (value as Int).also { require(it in 50..100) }
+                "motion_speed" -> (value as Number).toFloat().also { require(it in MotionSpeedRange) }
                 "text_scale", "interface_scale" -> (value as Number).toFloat().also { require(it in .5f..1.5f) }
                 "glass_transparency", "navigation_fade_transparency" -> (value as Number).toFloat().also { require(it in 0f..1f) }
                 else -> error("未知设置")
