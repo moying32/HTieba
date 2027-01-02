@@ -51,7 +51,7 @@ data class FeedState(
     val loading: Boolean = false, val loadingMore: Boolean = false, val error: String? = null, val members: Long = 0,
     val forumId: String = "", val followed: Boolean = false,
     val info: ForumInfo? = null,
-    val cursor: String = "", val appendError: String? = null,
+    val cursor: String = "", val appendError: String? = null, val manualPaging: Boolean = false,
 )
 data class ReadingState(
     val id: String, val summary: ThreadItem? = null, val posts: List<PostItem> = emptyList(), val page: Int = 0,
@@ -80,7 +80,7 @@ data class ComposerState(
 }
 
 enum class PanelKind(val label: String) { Threads("我的帖子"), Comments("我的评论"), Cloud("云收藏"),
-    People("关注"), Fans("粉丝"), User("用户主页"), Forums("管理我的吧"), EditProfile("编辑资料"), Search("搜索"), Publish("发布帖子") }
+    People("关注"), Fans("粉丝"), User("用户主页"), Forums("管理我的吧"), Moderation("吧务管理"), EditProfile("编辑资料"), Search("搜索"), Publish("发布帖子") }
 data class PanelState(val key: Long, val kind: PanelKind, val uid: String = "", val loading: Boolean = true,
     val error: String? = null, val page: Int = 0, val hasMore: Boolean = false, val items: List<UserContent> = emptyList(),
     val people: List<UserProfile> = emptyList(), val profile: UserProfile? = null, val forums: List<ForumItem> = emptyList(),
@@ -288,6 +288,42 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (name.isNotBlank()) webUrl = Uri.parse("https://tieba.baidu.com/f").buildUpon()
             .appendQueryParameter("kw", name).build().toString()
     }
+    internal suspend fun enterModeration(owner: String, name: String) = api.moderationAccess(owner, name)
+    internal suspend fun moderationPosts(forum: ManagedForum, page: Int, good: Boolean): ForumPage =
+        api.forum(forum.name, page, if (good) ForumSort.Good else ForumSort.Newest).also {
+            if (it.forumId.isNotBlank() && it.forumId != forum.id) throw IOException("百度返回了不同的吧")
+        }
+    internal suspend fun moderationRecycle(owner: String, forum: ManagedForum, page: Int) =
+        api.forumRecycle(owner, forum, page)
+    internal suspend fun moderateRestore(owner: String, forum: ManagedForum, item: RemovedForumPost) {
+        requireModerationWrite(owner)
+        api.restoreForumPost(owner, forum, item)
+    }
+    internal suspend fun moderationBlocks(owner: String, forum: ManagedForum, page: Int) =
+        api.forumBlocks(owner, forum, page)
+    private fun requireModerationWrite(owner: String) {
+        require(account.loggedIn && account.uid == owner) { "账号已变化，请重新打开吧务页" }
+        require(!accountReadOnly) { "只读模式已开启，请在设置中关闭后再进行吧务操作" }
+    }
+    internal suspend fun moderatePost(owner: String, forum: ManagedForum, thread: ThreadItem, action: ForumPostAction) {
+        requireModerationWrite(owner)
+        api.moderateForumPost(owner, forum, thread, action)
+    }
+    internal suspend fun moderateAuthor(owner: String, forum: ManagedForum, thread: ThreadItem, days: Int, reason: String) {
+        requireModerationWrite(owner)
+        api.blockForumAuthor(owner, forum, thread, days, reason)
+    }
+    internal suspend fun moderateUnblock(owner: String, forum: ManagedForum, target: ForumBlock) {
+        requireModerationWrite(owner)
+        api.unblockForumUser(owner, forum, target)
+    }
+    internal fun openModerationWeb(forum: ManagedForum, page: OfficialModerationPage) {
+        if (account.loggedIn) webUrl = page.url(forum)
+    }
+    internal fun explainModerationFailure(error: Exception): String {
+        expireIfNeeded(error)
+        return friendly(error)
+    }
     internal val chats = ChatController(store, api, viewModelScope)
     internal val publishingForums = PublishingForumController(viewModelScope,
         { query, page -> api.search(query, SearchKind.Forum, page) }, { uid -> api.followedForums(uid) })
@@ -456,11 +492,47 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         videoLoading = false
         videoError = null
     }
+    private var hotLoaded = false
+    private var hotForumsLoaded = false
+    internal var hotForums by mutableStateOf<List<ForumRanking>>(emptyList())
+        private set
+    var hotForumsLoading by mutableStateOf(false)
+        private set
+    var hotForumsError by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshHotFeed() {
+        loadHotTopics()
+        loadHotForums()
+    }
+
+    private fun loadHotForums() {
+        if (hotForumsLoading) return
+        hotForumsLoading = true
+        hotForumsError = null
+        viewModelScope.launch {
+            try {
+                val byCategory = hotForums.associateBy { it.category }
+                val ranked = api.hotForumRankings()
+                val missing = ranked.filter { it.forums.isEmpty() }
+                hotForums = ranked.map { if (it.forums.isEmpty()) byCategory[it.category] ?: it else it }
+                hotForumsLoaded = missing.isEmpty()
+                hotForumsError = if (missing.isEmpty()) null else missing.joinToString("、") { it.category } + "榜单暂时无法刷新"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hotForumsError = friendly(e)
+            } finally {
+                hotForumsLoading = false
+            }
+        }
+    }
+
     fun loadHotTopics() {
         if(hotLoading) return
         hotLoading=true; hotError=null
         hotJob=viewModelScope.launch {
-            try { hotTopics=api.hotTopics()
+            try { hotTopics=api.hotTopics(); hotLoaded = true
             } catch(e: CancellationException) { throw e
             } catch(e: Exception) { hotError=friendly(e)
             } finally { hotLoading=false }
@@ -532,6 +604,9 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private var streamJob: Job? = null
     private var followingJob: Job? = null
+    private var followingQueue = emptyList<FollowedForumCursor>()
+    var hotSelected by mutableStateOf(false)
+        private set
     var followingSelected by mutableStateOf(!discoveryPreferences.recommendation)
         private set
     var following by mutableStateOf(FeedState())
@@ -655,29 +730,57 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectFeed(follows: Boolean) {
+        hotSelected = false
         followingSelected = follows
-        if (follows && following.page == 0 && !following.loading) loadFollowing(true)
+        if (follows && account.loggedIn && following.page == 0 && !following.loading) loadFollowing(true)
     }
-    fun loadFollowing(refresh: Boolean = false) {
-        if (!requireAccount()) return
-        if (!refresh && (following.loading || following.loadingMore || !following.hasMore)) return
+
+    fun selectHotFeed() {
+        hotSelected = true
+        if (!hotLoaded && !hotLoading) loadHotTopics()
+        if (!hotForumsLoaded && !hotForumsLoading) loadHotForums()
+    }
+
+    private fun resetFollowing() {
         followingJob?.cancel()
+        followingQueue = emptyList()
+        following = FeedState()
+    }
+
+    fun loadFollowing(refresh: Boolean = false) {
+        if (!account.loggedIn || account.uid.isBlank()) return
         val current = following
-        val page = if (refresh) 1 else current.page + 1
-        following = current.copy(loading = refresh, loadingMore = !refresh, error = if (refresh) null else current.error,
-            appendError = if (refresh) current.appendError else null)
+        if (current.loading || current.loadingMore || (!refresh && !current.hasMore)) return
+        val owner = account.uid
+        val restart = refresh || current.page == 0
+        following = current.copy(loading = restart, loadingMore = !restart,
+            error = null, appendError = null)
         followingJob = viewModelScope.launch {
             try {
-                val result = api.following(page, if (refresh) "" else current.cursor)
-                val previous = following.threads
-                val combined = (if (refresh) emptyList() else previous).appendUnique(result.threads, ThreadItem::id)
-                following = FeedState(threads = combined, page = page, hasMore = result.hasMore && (refresh || combined !== previous), cursor = result.cursor, error = if (refresh) null else current.error)
-            } catch (e: CancellationException) { throw e
+                val queue = if (restart) {
+                    orderFollowedForums(api.followedForums(owner), history, recentForums).map { FollowedForumCursor(it) }
+                } else followingQueue
+                val batch = readFollowedForumBatch(queue) { cursor ->
+                    api.forum(cursor.forum.name, cursor.page, ForumSort.Newest)
+                }
+                if (!account.loggedIn || owner != account.uid) return@launch
+                val base = if (restart && (batch.firstError == null || batch.threads.isNotEmpty())) emptyList() else current.threads
+                val threads = base.appendUnique(batch.threads, ThreadItem::id)
+                followingQueue = batch.remaining
+                val partialError = batch.firstError?.let {
+                    "有 ${batch.failures} 个关注吧加载失败。${friendly(it)}"
+                }
+                following = FeedState(threads = threads, page = if (restart) 1 else current.page + 1,
+                    hasMore = batch.remaining.isNotEmpty(), appendError = partialError,
+                    manualPaging = !restart && threads.size == current.threads.size)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 expireIfNeeded(e)
-                following = following.copy(loading = false, loadingMore = false,
-                    error = if (refresh) friendly(e) else current.error,
-                    appendError = if (refresh) current.appendError else friendly(e))
+                if (account.loggedIn && owner == account.uid) {
+                    following = current.copy(loading = false, loadingMore = false,
+                        error = if (restart) friendly(e) else null, appendError = if (restart) null else friendly(e))
+                }
             }
         }
     }
@@ -1079,8 +1182,12 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         if (kind !in listOf(PanelKind.Search, PanelKind.User, PanelKind.People, PanelKind.Fans) && !requireAccount()) return
         if (panel != null || reading != null) rememberSurface("panel")
         panelJob?.cancel(); readingJob?.cancel(); closeFloor(); reading = null
-        panel = PanelState(System.nanoTime(), kind, uid, profile = account.profile.takeIf { uid == account.uid }, loading = kind != PanelKind.Search)
-        if (kind != PanelKind.Search) loadPanel(true) else if(hotTopics.isEmpty()) loadHotTopics()
+        panel = PanelState(System.nanoTime(), kind, uid, profile = account.profile.takeIf { uid == account.uid }, loading = kind != PanelKind.Search && kind != PanelKind.Moderation)
+        when (kind) {
+            PanelKind.Search -> if (hotTopics.isEmpty()) loadHotTopics()
+            PanelKind.Moderation -> Unit
+            else -> loadPanel(true)
+        }
     }
 
     internal fun openForumSearch(name: String, id: String) = navigate(PageAction.Open) {
@@ -1201,6 +1308,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                         if (panel?.key == current.key) rememberSignStatuses(session, day, forums)
                         result = result.copy(forums = forums)
                     }
+                    PanelKind.Moderation -> Unit
                     PanelKind.EditProfile -> result = result.copy(profile = api.profile(current.uid))
                     PanelKind.Search -> {
                         if (current.query.isNotBlank()) {
@@ -2133,7 +2241,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     chatJob?.cancel(); groupChats = GroupChatsState(); chats.bind(AccountState())
                     resetSignStatuses()
-                    followingJob?.cancel(); following = FeedState()
+                    resetFollowing()
                     panelJob?.cancel(); panel = null; returns = emptyList()
                     streamJob?.cancel(); stream = FeedState(); loadStream(true)
                     if (result.loggedIn && followingSelected) loadFollowing(true)
@@ -2248,6 +2356,8 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
                 // Preserve this account's recommendations if the confirming refresh is offline.
                 resetDiscovery(discovery.afterFollow(fid, target, followed = !undo))
                 loadDiscovery()
+                resetFollowing()
+                if (followingSelected && !hotSelected) loadFollowing(true)
                 messages.tryEmit(if (undo) "已取消关注${target}吧" else "已关注${target}吧")
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) { expireIfNeeded(error); messages.tryEmit(friendly(error))
@@ -2459,8 +2569,7 @@ class TiebaViewModel(application: Application) : AndroidViewModel(application) {
         chatJob?.cancel()
         groupChats = GroupChatsState()
         chats.bind(account)
-        followingJob?.cancel()
-        following = FeedState()
+        resetFollowing()
         resetSignStatuses()
         dismissForumExtras()
         panelJob?.cancel()

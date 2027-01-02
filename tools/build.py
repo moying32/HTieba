@@ -5,6 +5,8 @@ import re
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,8 +56,21 @@ def main():
                 tests.extend(f"{package[1]}.{name}" for name in re.findall(r"^class (\w+Test)\b", text, re.M))
         if not tests:
             raise RuntimeError("No JVM test classes found.")
-        subprocess.run([str(Path(configuration["java_home"]) / "bin/java.exe"), "-cp", classpath,
-                        "org.junit.runner.JUnitCore", *tests], cwd=ROOT, env=environment, check=True)
+        # A manifest classpath keeps the Windows command line short. File URIs
+        # also preserve workspace paths regardless of the Java launcher's locale.
+        paths = [Path(path).resolve() for path in classpath.split(os.pathsep) if path]
+        urls = " ".join(path.as_uri() + ("/" if path.is_dir() else "") for path in paths)
+        class_path = "Class-Path: " + urls
+        manifest = "Manifest-Version: 1.0\r\n" + class_path[:70]
+        for offset in range(70, len(class_path), 69):
+            manifest += "\r\n " + class_path[offset:offset + 69]
+        manifest += "\r\n\r\n"
+        with tempfile.TemporaryDirectory(prefix="htieba-jvm-", dir=ROOT / "app" / "build") as temp:
+            classpath_jar = Path(temp) / "classpath.jar"
+            with zipfile.ZipFile(classpath_jar, "w") as jar:
+                jar.writestr("META-INF/MANIFEST.MF", manifest)
+            subprocess.run([str(Path(configuration["java_home"]) / "bin/java.exe"), "-cp", str(classpath_jar),
+                            "org.junit.runner.JUnitCore", *tests], cwd=ROOT, env=environment, check=True)
     if arguments.command in ("wrapper", "check"):
         return
     apk = project / "app" / "build" / "outputs" / "apk" / variant / f"app-{variant}.apk"

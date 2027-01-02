@@ -209,18 +209,40 @@ internal fun BubbleOutlinedButton(onClick: () -> Unit, modifier: Modifier = Modi
 @Composable
 internal fun BubbleDropdownMenu(expanded: Boolean, onDismissRequest: () -> Unit,
     content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(expanded, onDismissRequest, shape = MaterialTheme.shapes.large,
+    DropdownMenu(expanded, onDismissRequest, modifier = Modifier.widthIn(min = 144.dp, max = 214.dp),
+        shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelPanelShape else MaterialTheme.shapes.medium,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp, shadowElevation = 6.dp,
+        tonalElevation = 0.dp, shadowElevation = 4.dp,
         border = BorderStroke(.6.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
 }
 
 @Composable
 internal fun BubbleMenuItem(text: @Composable () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null) {
-    DropdownMenuItem(text, onClick, modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-        .heightIn(min = LocalTouchTarget.current).insetBubbleBackground(enabled = enabled),
-        enabled = enabled, leadingIcon = leadingIcon, trailingIcon = trailingIcon)
+    val colors = MaterialTheme.colorScheme
+    val contentColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f)
+    val iconColor = if (enabled) colors.onSurfaceVariant else contentColor
+    val shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelStepShape else MaterialTheme.shapes.small
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(shape)
+            .heightIn(min = LocalTouchTarget.current).pressableRow(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingIcon != null) {
+            CompositionLocalProvider(LocalContentColor provides iconColor) {
+                Box(Modifier.size(19.dp), contentAlignment = Alignment.Center) { leadingIcon() }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge, content = text)
+            }
+        }
+        if (trailingIcon != null) {
+            CompositionLocalProvider(LocalContentColor provides iconColor) { trailingIcon() }
+        }
+    }
 }
 
 @Composable

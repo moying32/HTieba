@@ -77,11 +77,11 @@ internal fun DiscoveryPreferenceRows(model: TiebaViewModel) {
         preferences.recommendation = it
         if (!it && !model.followingSelected) model.selectFeed(true)
     }
-    PreferenceSwitch("关注入口", "在动态页显示关注动态", preferences.following, preferences.recommendation) {
+    PreferenceSwitch("关注入口", "在动态页显示关注吧帖子", preferences.following, preferences.recommendation) {
         preferences.following = it
         if (!it && model.followingSelected) model.selectFeed(false)
     }
     PreferenceSwitch("按 UID 查人", "在动态页加入查人入口", preferences.userLookup) { preferences.userLookup = it }
-    PreferenceSwitch("热榜入口", "从动态页进入热榜与搜索历史", preferences.hotEntry) { preferences.hotEntry = it }
+    PreferenceSwitch("热榜入口", "在动态页顶部显示热门快捷入口", preferences.hotEntry) { preferences.hotEntry = it }
     PreferenceSwitch("悬浮刷新", "在动态页右下角显示刷新按钮", preferences.floatingRefresh) { preferences.floatingRefresh = it }
 }

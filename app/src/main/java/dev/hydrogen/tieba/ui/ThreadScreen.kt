@@ -130,16 +130,16 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
             Box {
                 DetailIconButton(PostActionIcons.More, "帖子选项", onClick = { more = true })
                 BubbleDropdownMenu(more, { more = false }) {
-                    BubbleMenuItem(text = { Text(if (reading.onlyAuthor) "查看全部楼层" else "只看楼主") }, onClick = { more = false; model.toggleOnlyAuthor() })
-                    BubbleMenuItem(text = { Text("跳转到页码") }, onClick = { more = false; pageText = ""; jump = true })
+                    BubbleMenuItem(text = { Text(if (reading.onlyAuthor) "查看全部楼层" else "只看楼主") }, leadingIcon = { ThemeIcon(Icons.Outlined.PersonOutline, null, Modifier.size(19.dp)) }, onClick = { more = false; model.toggleOnlyAuthor() })
+                    BubbleMenuItem(text = { Text("跳转到页码") }, leadingIcon = { ThemeIcon(Icons.Outlined.FindInPage, null, Modifier.size(19.dp)) }, onClick = { more = false; pageText = ""; jump = true })
                     if (root != null && root.content.any { it.isPostThumbnail() }) {
-                        BubbleMenuItem(text = { Text("保存主帖全部图片") }, onClick = {
+                        BubbleMenuItem(text = { Text("保存主帖全部图片") }, leadingIcon = { ThemeIcon(Icons.Outlined.Image, null, Modifier.size(19.dp)) }, onClick = {
                             more = false
                             val sources = root.content.filter { it.isPostThumbnail() }.map { it.imageSource ?: dev.hydrogen.tieba.data.ImageSource(it.image) }
                             model.floorImageDownloads.show(sources, reading.id)
                         })
                     }
-                    BubbleMenuItem(text = { Text("刷新帖子") }, enabled = !reading.loading, onClick = { more = false; model.loadReplies(true) })
+                    BubbleMenuItem(text = { Text("刷新帖子") }, leadingIcon = { ThemeIcon(Icons.Outlined.Refresh, null, Modifier.size(19.dp)) }, enabled = !reading.loading, onClick = { more = false; model.loadReplies(true) })
                     BubbleMenuItem(text = { Text("分享帖子") }, leadingIcon = { PostActionIcon(PostActionIcons.Share, null) }, onClick = {
                         more = false
                         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -153,7 +153,7 @@ fun ThreadScreen(model: TiebaViewModel, modifier: Modifier, onImage: (ImageGalle
                     }
                     if (reading.id.isNotBlank()) {
                         val hidden = reading.id.trim() in model.contentFilters.threads
-                        BubbleMenuItem(text = { Text(if (hidden) "取消隐藏此帖" else "在本机列表隐藏此帖") }, onClick = {
+                        BubbleMenuItem(text = { Text(if (hidden) "取消隐藏此帖" else "在本机列表隐藏此帖") }, leadingIcon = { ThemeIcon(if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null, Modifier.size(19.dp)) }, onClick = {
                             more = false
                             if (hidden) model.restoreHiddenThread(reading.id) else model.hideThread(reading.id, title)
                         })

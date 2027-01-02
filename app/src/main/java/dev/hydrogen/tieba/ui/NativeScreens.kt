@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.heading
 import dev.hydrogen.tieba.ui.theme.LocalVisualStyle
 import dev.hydrogen.tieba.ui.theme.PixelStepShape
+import dev.hydrogen.tieba.ui.theme.HydrogenTokens
 import dev.hydrogen.tieba.data.VisualStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
@@ -113,31 +115,31 @@ private fun rememberVisibleThreads(threads: List<ThreadItem>, filters: ContentFi
         else threads.filterNot(filters::hides)
     }
 
+private enum class StreamTab(val label: String) { Recommendation("推荐"), Following("关注"), Hot("热门") }
+
 @Composable
-private fun FeedSelector(recommendation: Boolean, following: Boolean, selected: Boolean, onSelect: (Boolean) -> Unit) {
-    val both = recommendation && following
+private fun FeedSelector(tabs: List<StreamTab>, selected: StreamTab, shape: Shape, onSelect: (StreamTab) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelStepShape else CircleShape
     val sign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    val slide = animateFloatAsState(if (both && selected) 1f else 0f,
-        if (both && LocalMotionEnabled.current) spring(dampingRatio = .88f, stiffness = LocalMotionTiming.current.stiffness(630f)) else tween(0),
+    val slide = animateFloatAsState(tabs.indexOf(selected).coerceAtLeast(0).toFloat(),
+        if (LocalMotionEnabled.current) spring(dampingRatio = .9f, stiffness = LocalMotionTiming.current.stiffness(630f)) else tween(0),
         label = "信息流选中")
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 360.dp)
-        .fillMaxWidth(if (both) 1f else .5f).clip(shape).background(colors.surface).padding(4.dp)) {
-        // Measure the rail from the actual row, including wrapped labels at large font scales.
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 420.dp)
+        .fillMaxWidth().clip(shape).background(colors.surfaceContainer).padding(3.dp)) {
         Box(Modifier.matchParentSize()) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(if (both) .5f else 1f)
+            Box(Modifier.fillMaxHeight().fillMaxWidth(1f / tabs.size)
                 .graphicsLayer { translationX = sign * size.width * slide.value }
                 .background(colors.primaryContainer, shape))
         }
         Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            for (isFollowing in listOf(false, true)) {
-                if (!(if (isFollowing) following else recommendation)) continue
-                val active = selected == isFollowing
+            for (tab in tabs) {
+                val active = selected == tab
+                val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(Modifier.weight(1f).heightIn(min = LocalTouchTarget.current).clip(shape)
-                    .selectable(active, role = Role.Tab) { onSelect(isFollowing) }.padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center) {
-                    Text(if (isFollowing) "关注" else "推荐", style = MaterialTheme.typography.titleMedium,
+                    .selectable(active, interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Tab) { onSelect(tab) }.pressMotion(source)
+                    .padding(horizontal = 4.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    Text(tab.label, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
                 }
             }
@@ -146,79 +148,128 @@ private fun FeedSelector(recommendation: Boolean, following: Boolean, selected: 
 }
 
 @Composable
-fun StreamScreen(model: TiebaViewModel, modifier: Modifier, scroll: LazyListState, onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, bottomPadding: PaddingValues, autoHideHeader: Boolean = true) {
+private fun FeedHeaderAction(icon: ImageVector, label: String, shape: Shape, onClick: () -> Unit, enabled: Boolean = true) {
+    CompactBubbleButton(onClick = onClick, enabled = enabled, shape = shape,
+        contentPadding = PaddingValues(8.dp), visualMinHeight = 44.dp) {
+        ThemeIcon(icon, label, Modifier.size(28.dp))
+    }
+}
+
+@Composable
+fun StreamScreen(
+    model: TiebaViewModel, modifier: Modifier, feedScroll: LazyListState, followingScroll: LazyListState, hotScroll: LazyListState,
+    onSearch: () -> Unit, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit, bottomPadding: PaddingValues,
+    autoHideHeader: Boolean = true,
+) {
     val preferences = model.discoveryPreferences
-    val following = model.followingSelected
-    val feed = if (following) model.following else model.stream
-    val load: (Boolean) -> Unit = { refresh -> if (following) model.loadFollowing(refresh) else model.loadStream(refresh) }
+    val selected = when {
+        model.hotSelected -> StreamTab.Hot
+        model.followingSelected -> StreamTab.Following
+        else -> StreamTab.Recommendation
+    }
+    val tabs = buildList {
+        if (preferences.recommendation) add(StreamTab.Recommendation)
+        if (preferences.following) add(StreamTab.Following)
+        add(StreamTab.Hot)
+    }
+    val busy = when (selected) {
+        StreamTab.Hot -> model.hotLoading || model.hotForumsLoading
+        StreamTab.Following -> model.following.loading || model.following.loadingMore
+        StreamTab.Recommendation -> model.stream.loading
+    }
+    val refresh: () -> Unit = {
+        when (selected) {
+            StreamTab.Hot -> model.refreshHotFeed()
+            StreamTab.Following -> if (model.account.loggedIn) model.loadFollowing(true) else model.login()
+            StreamTab.Recommendation -> model.loadStream(true)
+        }
+    }
     val header = rememberBrowsingHeaderState(autoHideHeader)
+    val actionShape = if (LocalVisualStyle.current == VisualStyle.Pixel) PixelStepShape else HydrogenTokens.pill
     Box(modifier) {
-    Column(Modifier.fillMaxSize().nestedScroll(header.connection)) {
-        BrowsingHeader(header) {
-        ScreenHeading("氢贴吧", actions = {
-            BubbleIconButton(onClick = onSearch, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Search, "搜索吧名或帖子链接", Modifier.size(28.dp)) }
-            BubbleIconButton(onClick = { load(true) }, enabled = !feed.loading, visualSize = 44.dp) { ThemeIcon(Icons.Outlined.Refresh, if (following) "刷新关注动态" else "刷新推荐", Modifier.size(28.dp)) }
-        })
-        if (preferences.userLookup || preferences.hotEntry) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (preferences.userLookup) BubbleTextButton(onClick = { model.openUserLookup() }) { Text("按 UID 查人") }
-                if (preferences.hotEntry) BubbleTextButton(onClick = onSearch) { Text("热榜") }
-            }
-        }
-        FeedSelector(preferences.recommendation, preferences.following, following) { model.selectFeed(it) }
-        }
-        val pane=FeedPane(following,feed,scroll)
-        val timing by rememberUpdatedState(LocalMotionTiming.current)
-        val motion by rememberUpdatedState(LocalMotionEnabled.current)
-        AnimatedContent(targetState=pane,contentKey={ it.following },transitionSpec={
-            if(!motion) EnterTransition.None togetherWith ExitTransition.None
-            else tabFadeTransition(timing, HydrogenMotion.ExitDuration)
-        },label="推荐关注衔接") { pane ->
-            val feed=pane.feed
-            val scroll=pane.scroll
-            val following=pane.following
-            val load: (Boolean) -> Unit = { refresh -> if(following) model.loadFollowing(refresh) else model.loadStream(refresh) }
-            val visible = rememberVisibleThreads(feed.threads, model.contentFilters)
-            val videoQueue = remember(visible) {
-                visible.filter { it.video.isNotBlank() || it.videoCover.isNotBlank() }
-                    .map { VideoSource(it.video, it.videoCover, it.title, it.id, it.forum) }
-            }
-            if (visible.isNotEmpty()) AutoPage(scroll, feed) { load(false) }
-            RefreshableList(feed.loading, { load(true) }, hasContent = feed.threads.isNotEmpty()) {
-            LazyColumn(state = scroll, contentPadding = tabContentPadding(bottomPadding)) {
-                if (feed.error != null && feed.threads.isNotEmpty()) item(key = "refresh-error") { RefreshFailure(feed.error) { load(true) } }
-                if (feed.loading && feed.threads.isEmpty()) item { LoadingRow(if (following) "正在加载关注动态" else "正在加载贴吧推荐") }
-                if (!feed.loading && feed.threads.isEmpty()) item {
-                    if (following && !model.account.loggedIn) {
-                        if (model.account.loading) LoadingRow("正在确认账号状态")
-                        else EmptyState("登录后查看关注动态", "用百度贴吧账号登录，查看你关注的人发布的内容。",
-                            action = "登录", onAction = model::login)
-                    } else EmptyState(if (feed.error == null) { if (following) "暂时没有关注动态" else "暂时没有推荐内容" } else { if (following) "关注动态暂时无法加载" else "推荐暂时无法加载" },
-                        feed.error ?: if (following) "关注感兴趣的人，就有机会在这里看到动态。" else "可以到逛吧找感兴趣的内容。",
-                        action = if (feed.error != null) "重试" else "去逛吧", onAction = {
-                            if (feed.error != null) load(true) else model.navigateTab(HomeTab.Browse)
-                        })
-                }
-                if (visible.isEmpty() && feed.threads.isNotEmpty()) item {
-                    EmptyState("当前内容已被本机过滤", "可以加载下一页，或到设置 → 阅读与媒体 → 本机内容过滤管理。")
-                }
-                items(visible, key = { it.id }, contentType = { "thread" }) {
-                    CompositionLocalProvider(LocalOpenVideo provides { source -> model.previewVideo(source, videoQueue) }) {
-                        FeedThread(model, it, onImage, filtering = true, recommendation = !pane.following)
+        Column(Modifier.fillMaxSize().nestedScroll(header.connection)) {
+            BrowsingHeader(header) {
+                ScreenHeading("氢贴吧", actions = {
+                    FeedHeaderAction(Icons.Outlined.Search, "搜索吧名或帖子链接", actionShape, onClick = onSearch)
+                    FeedHeaderAction(Icons.Outlined.Refresh, "刷新${selected.label}", actionShape, onClick = refresh, enabled = !busy)
+                })
+                if (preferences.userLookup || preferences.hotEntry) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (preferences.userLookup) BubbleTextButton(onClick = model::openUserLookup) { Text("按 UID 查人") }
+                        if (preferences.hotEntry) BubbleTextButton(onClick = model::selectHotFeed) { Text("热榜") }
                     }
                 }
-                if (feed.threads.isNotEmpty()) item(key = "page-footer") { PaginationFooter(feed.loadingMore, feed.appendError, feed.hasMore) { load(false) } }
+                FeedSelector(tabs, selected, actionShape) { tab ->
+                    if (tab == StreamTab.Hot) model.selectHotFeed() else model.selectFeed(tab == StreamTab.Following)
+                }
             }
+            val timing by rememberUpdatedState(LocalMotionTiming.current)
+            val motion by rememberUpdatedState(LocalMotionEnabled.current)
+            AnimatedContent(targetState = selected, transitionSpec = {
+                if (!motion) EnterTransition.None togetherWith ExitTransition.None
+                else tabFadeTransition(timing, HydrogenMotion.ExitDuration)
+            }, label = "信息流切换") { tab ->
+                when (tab) {
+                    StreamTab.Hot -> HotFeedScreen(model, hotScroll, bottomPadding)
+                    StreamTab.Following -> ThreadFeedPane(model, true, model.following, followingScroll, bottomPadding, onImage)
+                    StreamTab.Recommendation -> ThreadFeedPane(model, false, model.stream, feedScroll, bottomPadding, onImage)
+                }
+            }
+        }
+        if (preferences.floatingRefresh) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomPadding.calculateBottomPadding() + 16.dp)) {
+                FloatingActionButton(onClick = { if (!busy) refresh() }, shape = actionShape) {
+                    ThemeIcon(Icons.Outlined.Refresh, "刷新动态")
+                }
             }
         }
     }
-    if (preferences.floatingRefresh) {
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomPadding.calculateBottomPadding() + 16.dp)) {
-            androidx.compose.material3.FloatingActionButton(onClick = { if (!feed.loading) load(true) }) {
-                ThemeIcon(Icons.Outlined.Refresh, "刷新动态")
+}
+
+@Composable
+private fun ThreadFeedPane(
+    model: TiebaViewModel, following: Boolean, feed: FeedState, scroll: LazyListState,
+    bottomPadding: PaddingValues, onImage: (dev.hydrogen.tieba.data.ImageGallery) -> Unit,
+) {
+    val load: (Boolean) -> Unit = { refresh -> if (following) model.loadFollowing(refresh) else model.loadStream(refresh) }
+    val visible = rememberVisibleThreads(feed.threads, model.contentFilters)
+    val videoQueue = remember(visible) {
+        visible.filter { it.video.isNotBlank() || it.videoCover.isNotBlank() }
+            .map { VideoSource(it.video, it.videoCover, it.title, it.id, it.forum) }
+    }
+    if (visible.isNotEmpty() && !feed.manualPaging) AutoPage(scroll, feed) { load(false) }
+    RefreshableList(feed.loading, { load(true) }, hasContent = feed.threads.isNotEmpty()) {
+        LazyColumn(state = scroll, contentPadding = tabContentPadding(bottomPadding)) {
+            if (feed.error != null && feed.threads.isNotEmpty()) item(key = "refresh-error") { RefreshFailure(feed.error) { load(true) } }
+            if (feed.loading && feed.threads.isEmpty()) item { LoadingRow(if (following) "正在读取关注吧帖子" else "正在加载贴吧推荐") }
+            if (!feed.loading && !feed.loadingMore && feed.threads.isEmpty()) item {
+                when {
+                    following && !model.account.loggedIn -> {
+                        if (model.account.loading) LoadingRow("正在确认账号状态")
+                        else EmptyState("登录后查看关注吧", "这里显示你关注的吧发布的帖子。", action = "登录", onAction = model::login)
+                    }
+                    feed.error != null -> EmptyState("帖子暂时无法加载", feed.error, action = "重试") { load(true) }
+                    feed.appendError != null -> EmptyState("部分关注吧加载失败", feed.appendError)
+                    following && feed.page > 0 && feed.hasMore -> EmptyState("本批关注吧暂无帖子", "可以继续查看其他关注吧。")
+                    else -> EmptyState(if (following) "暂时没有关注吧帖子" else "暂时没有推荐内容", "去逛吧找感兴趣的内容。", action = "去逛吧") {
+                        model.navigateTab(HomeTab.Browse)
+                    }
+                }
+            }
+            if (visible.isEmpty() && feed.threads.isNotEmpty()) item {
+                EmptyState("当前内容已被本机过滤", "可以加载下一页，或到设置 → 阅读与媒体 → 本机内容过滤管理。")
+            }
+            items(visible, key = { it.id }, contentType = { "thread" }) {
+                CompositionLocalProvider(LocalOpenVideo provides { source -> model.previewVideo(source, videoQueue) }) {
+                    FeedThread(model, it, onImage, filtering = true, recommendation = !following)
+                }
+            }
+            if (feed.threads.isNotEmpty() || (following && feed.page > 0 && (feed.hasMore || feed.appendError != null))) {
+                item(key = "page-footer") {
+                    PaginationFooter(feed.loadingMore, feed.appendError.takeIf { feed.threads.isNotEmpty() }, feed.hasMore) { load(false) }
+                }
             }
         }
-    }
     }
 }
 
@@ -419,6 +470,7 @@ fun ProfileScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: Padd
                 ProfileShortcut(Icons.Outlined.Article, "我的帖子", Modifier.weight(1f)) { model.openPanel(PanelKind.Threads) }
                 ProfileShortcut(Icons.Outlined.Edit, "编辑资料", Modifier.weight(1f)) { model.openPanel(PanelKind.EditProfile) }
                 ProfileShortcut(Icons.Outlined.Forum, "管理我的吧", Modifier.weight(1f)) { model.openPanel(PanelKind.Forums) }
+                ProfileShortcut(Icons.Outlined.AdminPanelSettings, "吧务管理", Modifier.weight(1f)) { model.openPanel(PanelKind.Moderation) }
             }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
             MenuRow(Icons.Outlined.Settings, "设置", "主题色、阅读与账号") { model.settingsOpen = true }
@@ -542,5 +594,3 @@ private fun HistorySelectionRow(thread: ThreadItem, checked: Boolean, onChecked:
 fun MessagesScreen(model: TiebaViewModel, modifier: Modifier, bottomPadding: PaddingValues) {
     NativeInbox(model, modifier, bottomPadding)
 }
-
-private data class FeedPane(val following: Boolean,val feed: FeedState,val scroll: LazyListState)

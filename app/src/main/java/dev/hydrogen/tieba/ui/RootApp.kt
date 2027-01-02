@@ -96,6 +96,7 @@ fun HydrogenApp(model: TiebaViewModel) {
             var image by remember { mutableStateOf<dev.hydrogen.tieba.data.ImageGallery?>(null) }
             val feedScroll = rememberLazyListState()
             val followingScroll = rememberLazyListState()
+            val hotScroll = rememberLazyListState()
             val discoveryScroll = rememberLazyListState()
             val holder = rememberSaveableStateHolder()
             LaunchedEffect(model.account) { model.chats.bind(model.account) }
@@ -171,7 +172,7 @@ fun HydrogenApp(model: TiebaViewModel) {
                                     sort = forum.sort, autoHideHeader = autoHide)
                             }
                             destination.startsWith("chat:") -> NativeConversation(model, screen, onImage = { image = it })
-                            destination == "tab:Feed" -> StreamScreen(model, screen, if (model.followingSelected) followingScroll else feedScroll,
+                            destination == "tab:Feed" -> StreamScreen(model, screen, feedScroll, followingScroll, hotScroll,
                                 onSearch = { model.openPanel(PanelKind.Search) }, onImage = { image = it }, bottomPadding = padding, autoHideHeader = autoHide)
                             destination == "tab:Browse" -> DiscoverScreen(model, screen, discoveryScroll,
                                 onSearch = { model.openPanel(PanelKind.Search) }, bottomPadding = padding, autoHideHeader = autoHide)

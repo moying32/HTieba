@@ -73,6 +73,10 @@ fun CommunityScreen(model: TiebaViewModel, modifier: Modifier, onImage: (dev.hyd
         else SearchScreen(model, state, modifier, onImage, onBack = closePanel)
         return
     }
+    if (state.kind == PanelKind.Moderation) {
+        ForumModerationScreen(model, state, modifier, closePanel)
+        return
+    }
     var deleting by remember(state.key) { mutableStateOf<UserContent?>(null) }
     val showThreads = state.kind != PanelKind.Comments &&
         (state.kind != PanelKind.User || state.profileSection != ProfileSection.Replies)

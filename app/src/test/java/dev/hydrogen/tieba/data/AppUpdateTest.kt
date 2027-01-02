@@ -20,6 +20,8 @@ class AppUpdateTest {
     @Test fun threePartReleaseVersion() {
         assertTrue(version("v1.1.0") > version("1.0.0"))
         assertEquals("HTieBa-1.1.0.apk", parse(raw("v1.1.0")).release?.assetName)
+        assertTrue(version("v1.1.1") > version("1.1.0"))
+        assertEquals("HTieBa-1.1.1.apk", parse(raw("v1.1.0"), raw("v1.1.1")).release?.assetName)
         assertNull(AppVersion.parse("1.1"))
     }
 
